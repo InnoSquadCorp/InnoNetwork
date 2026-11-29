@@ -73,16 +73,22 @@ let configuration = WebSocketConfiguration.advanced(
 
 ## Backoff curve
 
-Default backoff is exponential with optional jitter:
+Default backoff is exponential with optional jitter. The names are the
+``WebSocketReconnectPack`` parameters:
 
 ```
-delay(attempt) = min(maxReconnectDelay,
-                     reconnectDelay × 2^(attempt - 1))
-delay        ±= delay × reconnectJitterRatio  (uniform)
+base(attempt) = delay × 2^(attempt - 1)
+
+maxDelay == 0 (the default, no cap):
+    wait = base ± base × jitterRatio               (uniform, never below 0)
+
+maxDelay > 0:
+    capped = min(maxDelay, base)
+    wait   = uniform in [max(0, capped - capped × jitterRatio),
+                         min(maxDelay, capped + capped × jitterRatio)]
 ```
 
-The cap applies only when it is positive. `WebSocketReconnectPack(maxDelay:)` defaults to
-`0`, which leaves the delay uncapped.
+A positive `maxDelay` also bounds the wait after jitter, so no wait exceeds it.
 
 Jitter prevents synchronised reconnect storms — when a server restarts and 10 000
 clients all try at the same moment with a fixed delay, the next failure is a thundering
