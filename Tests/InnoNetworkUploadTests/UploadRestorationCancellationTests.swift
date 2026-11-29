@@ -100,7 +100,8 @@ struct UploadRestorationCancellationTests {
     }
 }
 
-private actor UploadListingGate {
+/// A one-shot barrier: `hold()` reports entry and parks until `open()`.
+actor UploadListingGate {
     private var entered = false
     private var opened = false
     private var entryWaiters: [CheckedContinuation<Void, Never>] = []

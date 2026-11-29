@@ -110,6 +110,50 @@ struct UploadTrackedTaskLimitTests {
         await manager.shutdown()
     }
 
+    @Test("A suspended adoption does not take the live slot of a restored running upload")
+    func suspendedAdoptionLeavesLiveSlotForRestoration() async throws {
+        let policy = UploadResourcePolicy(
+            maximumTrackedTasks: 1,
+            maximumBufferedDelegateEvents: 8,
+            maximumBufferedDelegateBytes: 1_024,
+            maximumPendingUnknownTasks: 4
+        )
+        let listingGate = UploadListingGate()
+        let adoptionGate = UploadListingGate()
+        let request = Self.request()
+        let running = StubUploadURLTask(
+            taskIdentifier: 5,
+            request: request,
+            taskDescription: UploadTaskDescription.active(id: "live"),
+            state: .running
+        )
+        let (manager, _, channel) = makeUploadHarness(
+            configuration: .background(sessionIdentifier: "test.limit.adoption.restore", resourcePolicy: policy),
+            tasks: [running],
+            beforeListingTasks: { await listingGate.hold() },
+            adoptionPreparationHook: { _ in await adoptionGate.hold() }
+        )
+
+        let restoration = Task { await manager.restoreTasks().map(\.id) }
+        await listingGate.waitUntilEntered()
+        let finished = StubUploadURLTask(taskIdentifier: 99, request: request, taskDescription: "adopted")
+        Self.complete(finished, request: request, statusCode: 200, on: channel)
+        // The adoption is now registered but not yet terminal. The restoration
+        // runs on the manager while the adoption is parked in its hook.
+        await adoptionGate.waitUntilEntered()
+        await listingGate.open()
+        let restored = await restoration.value
+        await adoptionGate.open()
+        await drainUploadDelegateEvents(manager, channel)
+
+        // Adopted completions belong to the restored set as well.
+        #expect(restored == ["adopted", "live"])
+        #expect(running.cancelCount == 0)
+        #expect(await manager.task(withId: "live")?.state == .uploading)
+        #expect(await manager.task(withId: "adopted")?.state == .completed)
+        await manager.shutdown()
+    }
+
     private static func request() -> URLRequest {
         var request = URLRequest(url: URL(string: "https://upload.example.test/files")!)
         request.httpMethod = "POST"

@@ -21,6 +21,7 @@ public actor UploadManager {
     private let invalidationBarrier = UploadInvalidationBarrier()
     private let invalidationTimeout: Duration
     private let startPreparationHook: (@Sendable (String) async -> Void)?
+    private let adoptionPreparationHook: (@Sendable (String) async -> Void)?
     private let terminalPublicationHook: (@Sendable () async -> Void)?
     private nonisolated let consumerTask =
         OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
@@ -50,6 +51,9 @@ public actor UploadManager {
     private var restoredTaskIDs: Set<String> = []
     private var retryingTaskIDs: Set<String> = []
     private var terminalTaskOrder: [String] = []
+    /// Adopted background completions held in `tasks` but not yet recorded
+    /// as terminal. They are finished uploads, never live work.
+    private var adoptingTaskIDs: Set<String> = []
     // A logical task cannot start a new attempt until its previous state,
     // runtime bookkeeping and terminal event partition have all settled.
     private var terminalRetryWaiters: [String: [UUID: AsyncStream<Void>.Continuation]] = [:]
@@ -88,6 +92,7 @@ public actor UploadManager {
         self.backgroundCompletionStore = UploadBackgroundCompletionStore()
         self.invalidationTimeout = .seconds(5)
         self.startPreparationHook = nil
+        self.adoptionPreparationHook = nil
         self.terminalPublicationHook = nil
         self.eventHub = TaskEventHub(
             policy: configuration.eventDeliveryPolicy,
@@ -112,6 +117,7 @@ public actor UploadManager {
         backgroundCompletionStore: UploadBackgroundCompletionStore = UploadBackgroundCompletionStore(),
         invalidationTimeout: Duration = .seconds(5),
         startPreparationHook: (@Sendable (String) async -> Void)? = nil,
+        adoptionPreparationHook: (@Sendable (String) async -> Void)? = nil,
         terminalPublicationHook: (@Sendable () async -> Void)? = nil
     ) {
         self.configuration = configuration
@@ -121,6 +127,7 @@ public actor UploadManager {
         self.backgroundCompletionStore = backgroundCompletionStore
         self.invalidationTimeout = invalidationTimeout
         self.startPreparationHook = startPreparationHook
+        self.adoptionPreparationHook = adoptionPreparationHook
         self.terminalPublicationHook = terminalPublicationHook
         self.eventHub = TaskEventHub(
             policy: configuration.eventDeliveryPolicy,
@@ -627,6 +634,7 @@ public actor UploadManager {
         pendingStartIDs.removeAll()
         retryingTaskIDs.removeAll()
         terminalTaskOrder.removeAll()
+        adoptingTaskIDs.removeAll()
         session.invalidateAndCancel()
         let invalidated = await invalidationBarrier.wait(timeout: invalidationTimeout)
         if !invalidated {
@@ -719,6 +727,13 @@ public actor UploadManager {
             let underlying
         ):
             guard !retiredSystemIdentifiers.contains(identifier) else { return }
+            var adoptionID: String?
+            // Every exit settles an adoption: normally `recordTerminal` has
+            // already moved it into terminal history and this is a no-op. A
+            // task left non-terminal is real work again and counts as live.
+            defer {
+                if let adoptionID { adoptingTaskIDs.remove(adoptionID) }
+            }
             if task(forSystemIdentifier: identifier) == nil {
                 guard !identifierCapacityExceeded else { return }
                 guard configuration.sessionMode == .background,
@@ -728,25 +743,32 @@ public actor UploadManager {
                     bufferPending(event, for: identifier)
                     return
                 }
+                // `uniqueTaskID` avoids every ID in `tasks` or reserved in
+                // `pendingStartIDs`, and the task enters `tasks` before the
+                // next suspension, so starts, retries, restores and other
+                // adoptions cannot claim the same ID.
                 let id = uniqueTaskID(UploadTaskDescription.decode(taskDescription).id)
-                // A completion adds no live work: the adopted task turns
-                // terminal in this same reduction, and retained history is
-                // bounded by `maximumRetainedTerminalTasks`. Refusing it at
-                // the live limit would silently lose a finished upload.
-                guard reserveTaskID(id) else { return }
                 let adopted = UploadTask(
                     id: id,
                     requestURL: url,
                     method: request.httpMethod ?? "POST",
                     state: .uploading
                 )
-                commitTrackedTask(adopted)
+                // The physical upload has already finished, so the adoption is
+                // not live work and is admitted at the live limit. It stays in
+                // `adoptingTaskIDs`, excluded from the live count across every
+                // suspension below, until `recordTerminal` moves it into
+                // terminal history or the defer below gives up on it.
+                tasks[id] = adopted
+                adoptingTaskIDs.insert(id)
+                adoptionID = id
                 if let idempotencyKey = Self.idempotencyKey(in: request) {
                     idempotencyKeys[id] = idempotencyKey
                 }
                 logicalIDsBySystemIdentifier[identifier] = id
                 responseBodies[identifier] = responseBodies[identifier] ?? Data()
                 restoredTaskIDs.insert(id)
+                await adoptionPreparationHook?(id)
                 do {
                     try Self.validateRestored(request: request, configuration: configuration)
                 } catch {
@@ -929,6 +951,7 @@ public actor UploadManager {
     }
 
     private func recordTerminal(_ logicalID: String) {
+        adoptingTaskIDs.remove(logicalID)
         terminalTaskOrder.removeAll { $0 == logicalID }
         terminalTaskOrder.append(logicalID)
         guard let maximum = configuration.resourcePolicy.maximumRetainedTerminalTasks else { return }
@@ -977,13 +1000,16 @@ public actor UploadManager {
     }
 
     /// Live work counted against `maximumTrackedTasks`: retained tasks that
-    /// are not terminal plus admissions still in flight.
+    /// are neither terminal nor adopted completions, plus admissions still in
+    /// flight.
     ///
     /// `terminalTaskOrder` lists exactly the terminal tasks still held in
     /// `tasks` (`recordTerminal` appends, eviction and retry remove), so
     /// retained history is bounded only by `maximumRetainedTerminalTasks`.
+    /// `adoptingTaskIDs` is disjoint from it: `recordTerminal` moves an
+    /// adoption from one to the other.
     private var liveTrackedResourceCount: Int {
-        tasks.count - terminalTaskOrder.count + pendingStartIDs.count
+        tasks.count - terminalTaskOrder.count - adoptingTaskIDs.count + pendingStartIDs.count
     }
 
     private var hasLiveCapacity: Bool {
@@ -1002,12 +1028,7 @@ public actor UploadManager {
 
     /// Reserves `taskID` for new live work, refusing it at the live limit.
     private func reserveLiveSlot(for taskID: String) -> Bool {
-        hasLiveCapacity && reserveTaskID(taskID)
-    }
-
-    /// Reserves `taskID` without consulting the live limit.
-    private func reserveTaskID(_ taskID: String) -> Bool {
-        guard tasks[taskID] == nil, !pendingStartIDs.contains(taskID) else {
+        guard hasLiveCapacity, tasks[taskID] == nil, !pendingStartIDs.contains(taskID) else {
             return false
         }
         pendingStartIDs.insert(taskID)
