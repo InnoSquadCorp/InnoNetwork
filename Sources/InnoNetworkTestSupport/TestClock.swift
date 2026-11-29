@@ -195,20 +195,28 @@ package final class TestClock: InnoNetworkClock, @unchecked Sendable {
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                let shouldWait: Bool = stateLock.withLock { state in
-                    guard !condition.isSatisfied(by: state) else { return false }
+                enum Registration { case satisfied, cancelled, waiting }
+                let registration: Registration = stateLock.withLock { state in
+                    guard !condition.isSatisfied(by: state) else { return .satisfied }
+                    // A cancellation that ran before this registration found
+                    // no waiter to finish. Reading the flag under the lock the
+                    // handler takes closes that window, as `sleep(for:)` does;
+                    // otherwise the cancelled waiter would wait out its timeout.
+                    if Task.isCancelled { return .cancelled }
                     state.conditionWaiters.append(
                         ConditionWaiter(id: id, condition: condition, continuation: continuation)
                     )
-                    return true
+                    return .waiting
                 }
 
-                guard shouldWait else {
+                switch registration {
+                case .satisfied:
                     continuation.resume(returning: true)
-                    return
+                case .cancelled:
+                    continuation.resume(returning: false)
+                case .waiting:
+                    scheduleConditionTimeout(id: id, timeout: TestWaitBudget.upperBound(timeout))
                 }
-
-                scheduleConditionTimeout(id: id, timeout: TestWaitBudget.upperBound(timeout))
             }
         } onCancel: {
             finishConditionWaiter(id: id, result: false)

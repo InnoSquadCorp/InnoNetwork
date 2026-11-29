@@ -59,7 +59,7 @@ sequenceDiagram
 
 | Scenario | 6.0 behavior |
 | --- | --- |
-| Circuit open | If the transport stack is reached, the request fails before sending and is considered by the retry policy like any other `NetworkError`; an eligible cache hit can return earlier. |
+| Circuit open | If the transport stack is reached, the request fails before sending with `NetworkError.policyRejected(.circuitOpen(CircuitBreakerOpenError))`. The built-in retry policy never retries it, because the retry would be rejected locally again; a custom `RetryPolicy` still sees the error. An eligible cache hit can return earlier. |
 | 401 with refresh policy | The current token is applied after request interceptors, before cache lookup; at most one refresh replay per executor attempt uses the fully adapted request with the new token. An outer retry creates a new executor attempt. |
 | `RefreshTokenPolicy.appliesTo` returns false | No token is attached and 401 does not trigger refresh replay. |
 | Duplicate request coalescing | Coalescing wraps raw transport attempts; auth-refresh replay and outer retry remain outside the shared result. |

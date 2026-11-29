@@ -4,16 +4,31 @@ import InnoNetwork
 /// Memory and lifecycle limits applied before upload delegate events enter
 /// the manager actor.
 public struct UploadResourcePolicy: Sendable, Equatable {
+    /// Maximum live uploads per manager: tasks that have not reached a
+    /// terminal state, plus starts, retries and restorations still being
+    /// admitted.
+    ///
+    /// Completed and failed tasks do not count, so finished uploads never
+    /// exhaust this limit; their history is bounded only by
+    /// ``maximumRetainedTerminalTasks``. A new upload, a retry of a retained
+    /// failed task, or a restored background task beyond the limit is refused
+    /// (`resourceLimitExceeded` for uploads and retries; restored system tasks
+    /// are cancelled). A background completion for an unknown system task is
+    /// still adopted, because it adds no live work.
     public let maximumTrackedTasks: Int
     public let maximumBufferedDelegateEvents: Int
     public let maximumBufferedDelegateBytes: Int
     public let maximumPendingUnknownTasks: Int
+    /// Maximum completed or failed tasks kept for ``UploadManager/allTasks()``,
+    /// ``UploadManager/task(withId:)`` and retry, evicting the oldest first.
+    /// `nil` keeps every terminal task until the manager is released.
     public let maximumRetainedTerminalTasks: Int?
     /// Maximum disjoint callback-identifier ranges retained per session.
     /// Exhaustion stops new admissions; recreate the manager after shutdown.
     public let maximumIdentifierRanges: Int
 
-    /// A conservative process-local resource profile.
+    /// A conservative process-local resource profile: at most 256 live
+    /// uploads, with every terminal task retained.
     public static let safeDefaults = UploadResourcePolicy(
         maximumTrackedTasks: 256,
         maximumBufferedDelegateEvents: 512,
@@ -24,7 +39,8 @@ public struct UploadResourcePolicy: Sendable, Equatable {
 
     /// Creates an explicit upload resource profile.
     ///
-    /// Pass `nil` for `maximumRetainedTerminalTasks` to preserve every
+    /// `maximumTrackedTasks` counts live uploads only; terminal tasks never
+    /// consume it. Pass `nil` for `maximumRetainedTerminalTasks` to preserve every
     /// terminal task until the manager is released. A finite value limits
     /// logical task history, not the exact task-identifier tombstones needed
     /// to reject delayed background callbacks. Those identifiers are stored

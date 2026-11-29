@@ -34,6 +34,10 @@ struct DownloadHTTPStatusValidationTests {
         let task = await context.startDownload()
 
         #expect(await waitForTaskState(task, timeout: 20.0) { $0.isTerminal })
+        // The task turns `.failed` before the failure path writes the terminal
+        // marker and removes the record. Wait for that finalization, as
+        // `retry(_:)` and `cancel(_:)` do, before asserting on persistence.
+        await task.waitForFailureFinalization()
         #expect(await task.state == .failed)
         let failure = await task.error
         if case .unacceptableStatusCode(let statusCode)? = failure {

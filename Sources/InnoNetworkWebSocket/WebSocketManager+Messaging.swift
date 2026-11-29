@@ -304,7 +304,7 @@ extension WebSocketManager {
         await eventHub.publish(.error(error), for: task.id)
     }
 
-    private func isCurrentConnectedRuntime(
+    func isCurrentConnectedRuntime(
         _ task: WebSocketTask,
         generation: Int,
         urlTask: any WebSocketURLTask

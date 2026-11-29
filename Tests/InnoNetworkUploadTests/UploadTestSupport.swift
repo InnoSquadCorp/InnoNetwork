@@ -93,16 +93,21 @@ final class StubUploadURLSession: UploadURLSession, @unchecked Sendable {
     private let channel: UploadDelegateEventChannel
     private let emitsInvalidationEvent: Bool
     private let beforeListingTasks: (@Sendable () async -> Void)?
+    private let listsNothingWhenCancelled: Bool
 
+    /// - Parameter listsNothingWhenCancelled: Mirrors `URLSession.allUploadTasks()`,
+    ///   which answers `[]` when the task that queries it is cancelled.
     init(
         channel: UploadDelegateEventChannel,
         tasks: [StubUploadURLTask] = [],
         emitsInvalidationEvent: Bool = true,
-        beforeListingTasks: (@Sendable () async -> Void)? = nil
+        beforeListingTasks: (@Sendable () async -> Void)? = nil,
+        listsNothingWhenCancelled: Bool = false
     ) {
         self.channel = channel
         self.emitsInvalidationEvent = emitsInvalidationEvent
         self.beforeListingTasks = beforeListingTasks
+        self.listsNothingWhenCancelled = listsNothingWhenCancelled
         self.storage = OSAllocatedUnfairLock(
             initialState: Storage(
                 tasks: tasks,
@@ -135,6 +140,7 @@ final class StubUploadURLSession: UploadURLSession, @unchecked Sendable {
 
     func allUploadTasks() async -> [any UploadURLTask] {
         await beforeListingTasks?()
+        if listsNothingWhenCancelled, Task.isCancelled { return [] }
         return storage.withLock { $0.tasks.map { $0 as any UploadURLTask } }
     }
 
@@ -156,7 +162,9 @@ func makeUploadHarness(
     emitsInvalidationEvent: Bool = true,
     invalidationTimeout: Duration = .seconds(5),
     beforeListingTasks: (@Sendable () async -> Void)? = nil,
+    listsNothingWhenCancelled: Bool = false,
     startPreparationHook: (@Sendable (String) async -> Void)? = nil,
+    adoptionPreparationHook: (@Sendable (String) async -> Void)? = nil,
     terminalPublicationHook: (@Sendable () async -> Void)? = nil
 ) -> (UploadManager, StubUploadURLSession, UploadDelegateEventChannel) {
     let channel = UploadDelegateEventChannel()
@@ -164,7 +172,8 @@ func makeUploadHarness(
         channel: channel,
         tasks: tasks,
         emitsInvalidationEvent: emitsInvalidationEvent,
-        beforeListingTasks: beforeListingTasks
+        beforeListingTasks: beforeListingTasks,
+        listsNothingWhenCancelled: listsNothingWhenCancelled
     )
     let manager = UploadManager(
         configuration: configuration,
@@ -172,6 +181,7 @@ func makeUploadHarness(
         channel: channel,
         invalidationTimeout: invalidationTimeout,
         startPreparationHook: startPreparationHook,
+        adoptionPreparationHook: adoptionPreparationHook,
         terminalPublicationHook: terminalPublicationHook
     )
     return (manager, session, channel)

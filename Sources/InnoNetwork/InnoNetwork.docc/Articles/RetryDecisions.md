@@ -11,9 +11,11 @@ A retry policy decides three things:
 2. **How long to wait** before retrying (delay, with optional jitter).
 3. **When to stop retrying entirely** (per-request cap and absolute total cap).
 
-InnoNetwork ships ``ExponentialBackoffRetryPolicy`` as the default. It honours the server's
-`Retry-After` header (RFC 9110, both delta-seconds and HTTP-date forms) and caps the
-hint at the policy's `maxRetryAfterDelay`.
+Retry is opt-in: a client retries only when its configuration carries a retry policy.
+InnoNetwork ships ``ExponentialBackoffRetryPolicy`` as the built-in policy. It honours the
+server's `Retry-After` header (RFC 9110, both delta-seconds and HTTP-date forms) and caps
+the hint at the policy's `maxRetryAfterDelay`. When that value is `nil`, the built-in policy
+caps the hint at its `maxDelay` instead.
 
 ## Bound every retry of one request
 

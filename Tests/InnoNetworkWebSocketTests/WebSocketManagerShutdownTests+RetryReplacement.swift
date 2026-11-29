@@ -98,6 +98,10 @@ extension WebSocketManagerShutdownTests {
             await Task.yield()
         }
         try #require(await task.state == .connected)
+        // The open's effects start the connection's receive loop. Wait until
+        // they have run, so that loop cannot be installed after the listener
+        // this test swaps in.
+        await harness.manager.waitForDelegateEventsProcessed()
 
         let cleanupGate = ShutdownDelegateGate()
         let blockingRuntimeTask = Task {
@@ -494,6 +498,10 @@ extension WebSocketManagerShutdownTests {
         )
         harness.manager.handleConnected(taskIdentifier: firstIdentifier, protocolName: nil)
         try #require(await waitForWebSocketState(source) { $0 == .connected })
+        // The open's effects start the connection's receive loop. Wait until
+        // they have run, so that loop cannot be installed after the listener
+        // this test swaps in.
+        await harness.manager.waitForDelegateEventsProcessed()
 
         let cleanupGate = ShutdownDelegateGate()
         let blockingRuntimeTask = Task {

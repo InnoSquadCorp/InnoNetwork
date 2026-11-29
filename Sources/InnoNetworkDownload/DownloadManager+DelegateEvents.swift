@@ -52,7 +52,13 @@ extension DownloadManager {
             totalBytesWritten: totalBytesWritten,
             totalBytesExpectedToWrite: totalBytesExpectedToWrite
         )
-        let observedAt = configuration.taskInactivityTimeout == nil ? nil : ContinuousClock().now
+        // Report when URLSession delivered the bytes, not when this serial
+        // consumer got to them: it may have spent seconds committing another
+        // task's payload in between.
+        let observedAt =
+            configuration.taskInactivityTimeout == nil
+            ? nil
+            : transferActivityLedger?.lastActivity(taskIdentifier: taskIdentifier) ?? ContinuousClock().now
         guard
             let lifecycle = await task.applyProgressIfActive(
                 progress,

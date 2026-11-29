@@ -43,6 +43,13 @@ package struct WebSocketLifecycleDecisionContext: Sendable, Equatable {
 package enum WebSocketLifecycleEffect: Sendable, Equatable {
     case startConnection(generation: Int)
     case startHeartbeat
+    /// Starts the connection's single receive loop. Emitted only when the
+    /// generation-checked open is admitted, so nothing reads the transport
+    /// during the handshake: the session completion (with its HTTP status)
+    /// is the only handshake failure signal, and no message can be read
+    /// before the task is `.connected`. Foundation buffers frames that
+    /// arrive before the first `receive()`.
+    case startReceiveLoop
     case cancelHeartbeat
     case cancelReconnect
     case cancelMessageListener

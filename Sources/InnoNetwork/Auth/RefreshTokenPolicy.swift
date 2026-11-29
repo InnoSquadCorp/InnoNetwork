@@ -114,7 +114,9 @@ public struct RefreshFailureCooldown: Sendable {
 
 package actor RefreshTokenCoordinator {
     private let policy: RefreshTokenPolicy
-    private let now: @Sendable () -> Date
+    /// Measures the failure cooldown. Only `monotonicNow()` is read, so a
+    /// wall-clock correction can neither stretch nor cut short a cooldown.
+    private let clock: any InnoNetworkClock
     private struct RealmState: Sendable {
         var lifecycle: RefreshLifecycleState = .initial
         var successfulRefreshGeneration: UInt64 = 0
@@ -124,10 +126,10 @@ package actor RefreshTokenCoordinator {
 
     package init(
         policy: RefreshTokenPolicy,
-        now: @escaping @Sendable () -> Date = Date.init
+        clock: any InnoNetworkClock = SystemClock()
     ) {
         self.policy = policy
-        self.now = now
+        self.clock = clock
     }
 
     deinit {
@@ -369,17 +371,21 @@ package actor RefreshTokenCoordinator {
             return .generationAdvanced
         }
 
+        // Read the clock once: the reducer decides expiry from this reading,
+        // so a phase that is still `.cooldown` afterwards is, by the same
+        // reading, still cooling down. A second read could disagree and fall
+        // through to start a refresh the reducer would not track.
         realmState.lifecycle =
             RefreshLifecycleReducer.reduce(
                 state: realmState.lifecycle,
                 event: .expireCooldownIfNeeded,
-                context: lifecycleContext()
+                context: lifecycleContext(now: clock.monotonicNow())
             ).state
         realmStates[realm] = realmState
 
         switch realmState.lifecycle.phase {
-        case .cooldown(let until, let lastError):
-            if now() < until { throw lastError }
+        case .cooldown(_, let lastError):
+            throw lastError
         case .inFlight(_, let task):
             return .refreshed(try await RefreshTokenTaskAwaitBridge().value(of: task))
         case .idle:
@@ -473,8 +479,8 @@ package actor RefreshTokenCoordinator {
         realmStates[realm] = realmState
     }
 
-    private func lifecycleContext() -> RefreshLifecycleContext {
-        RefreshLifecycleContext(now: now(), failureCooldown: policy.failureCooldown)
+    private func lifecycleContext(now: Duration? = nil) -> RefreshLifecycleContext {
+        RefreshLifecycleContext(now: now ?? clock.monotonicNow(), failureCooldown: policy.failureCooldown)
     }
 
     private func realmState(for realm: AuthenticationRealm) -> RealmState {
@@ -588,7 +594,9 @@ package struct RefreshLifecycleState: Sendable {
 package enum RefreshLifecyclePhase: Sendable {
     case idle
     case inFlight(id: UUID, task: Task<String, Error>)
-    case cooldown(until: Date, lastError: any Error & Sendable)
+    /// `until` is an instant on the coordinator clock's monotonic timeline
+    /// (``InnoNetworkClock/monotonicNow()``), not a wall-clock date.
+    case cooldown(until: Duration, lastError: any Error & Sendable)
 }
 
 
@@ -602,10 +610,12 @@ package enum RefreshLifecycleEvent: Sendable {
 
 
 package struct RefreshLifecycleContext: Sendable {
-    package let now: Date
+    /// Monotonic instant (``InnoNetworkClock/monotonicNow()``) the reduction
+    /// is evaluated at.
+    package let now: Duration
     package let failureCooldown: RefreshFailureCooldown
 
-    package init(now: Date, failureCooldown: RefreshFailureCooldown) {
+    package init(now: Duration, failureCooldown: RefreshFailureCooldown) {
         self.now = now
         self.failureCooldown = failureCooldown
     }
@@ -637,9 +647,22 @@ package enum RefreshLifecycleReducer: StateReducer {
         }
     }
 
+    /// Upper bound for a cooldown on the monotonic timeline. `Duration`
+    /// traps on non-finite or out-of-range seconds, which a caller-supplied
+    /// cap such as `.infinity` would otherwise reach; a century is
+    /// indistinguishable from "forever" for a refresh cooldown.
+    private static let maximumCooldownSeconds: TimeInterval = 100 * 365 * 86_400
+
+    private static func cooldownDuration(seconds: TimeInterval) -> Duration {
+        guard seconds.isFinite, seconds < maximumCooldownSeconds else {
+            return .seconds(maximumCooldownSeconds)
+        }
+        return .seconds(seconds)
+    }
+
     private static func expireCooldownIfNeeded(
         state: RefreshLifecycleState,
-        now: Date
+        now: Duration
     ) -> StateReduction<RefreshLifecycleState, RefreshLifecycleEffect> {
         guard case .cooldown(let until, _) = state.phase, now >= until else {
             return StateReduction(state: state)
@@ -699,7 +722,7 @@ package enum RefreshLifecycleReducer: StateReducer {
             let cooldown = context.failureCooldown.cooldown(afterConsecutiveFailures: failures)
             let phase: RefreshLifecyclePhase =
                 cooldown > 0
-                ? .cooldown(until: context.now.addingTimeInterval(cooldown), lastError: error)
+                ? .cooldown(until: context.now + cooldownDuration(seconds: cooldown), lastError: error)
                 : .idle
             return StateReduction(
                 state: RefreshLifecycleState(

@@ -189,14 +189,13 @@ public struct MultipartFormData: Sendable {
             case .file(let url):
                 // Stat the file *before* allocating the buffer so a grown file
                 // cannot transiently OOM the process between the estimator and
-                // the cap check. `URLResourceValues.fileSize` follows
-                // symlinks, matching what `Data(contentsOf:)` actually reads —
-                // `FileManager.attributesOfItem(atPath:)` would report the
-                // symlink node's own size and let a symlink pointing at a
-                // large target slip past this guard. The post-write check
+                // the cap check. `fileSize(at:)` resolves symlinks, matching
+                // what `Data(contentsOf:)` actually reads — measuring the link
+                // node itself would report its own size and let a symlink
+                // pointing at a large target slip past this guard. The post-write check
                 // below still catches any delta if the stat and the read
                 // disagree (e.g. a file that grew between them).
-                if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) {
+                if let size = Self.fileSize(at: url) {
                     let projected = Int64(body.count) + size
                     if projected > cap {
                         throw NetworkError.configuration(
@@ -358,8 +357,9 @@ public struct MultipartFormData: Sendable {
                 case .data(let data):
                     contentLength = Int64(data.count)
                 case .file(let url):
-                    let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-                    contentLength = (attributes?[.size] as? NSNumber)?.int64Value
+                    // Follow symlinks so the header matches the bytes the
+                    // file handle below actually streams.
+                    contentLength = Self.fileSize(at: url)
                 }
             } else {
                 contentLength = nil
@@ -409,7 +409,8 @@ public struct MultipartFormData: Sendable {
     /// to keep the body in memory or stream it to disk.
     ///
     /// For data parts the size is exact. For file parts the size is read from
-    /// `FileManager` attributes. If metadata lookup fails, the estimator
+    /// the file's attributes after resolving symbolic links, so it describes
+    /// the target that is actually read. If metadata lookup fails, the estimator
     /// returns `Int64.max` so the executor unconditionally prefers the
     /// streaming upload path. (The previous `Int64.max / 4` sentinel was
     /// large enough to defeat the in-memory threshold but small enough that
@@ -435,8 +436,7 @@ public struct MultipartFormData: Sendable {
             case .data(let data):
                 partSize = Int64(data.count)
             case .file(let url):
-                let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-                if let size = (attributes?[.size] as? NSNumber)?.int64Value {
+                if let size = Self.fileSize(at: url) {
                     partSize = size
                 } else {
                     return Int64.max
@@ -448,6 +448,20 @@ public struct MultipartFormData: Sendable {
             add(Int64(crlf))
         }
         return total
+    }
+
+    /// Size of the file a part streams, following symbolic links.
+    ///
+    /// `FileManager.attributesOfItem(atPath:)` and `URLResourceValues`
+    /// both describe a symlink node itself, so on the link's own path they
+    /// report the link's size rather than the target's. Resolving the path
+    /// first measures the file that `Data(contentsOf:)` and
+    /// `FileHandle(forReadingFrom:)` actually read. The lookup is not cached,
+    /// so a file that changed since an earlier call is measured afresh.
+    static func fileSize(at url: URL) -> Int64? {
+        let resolvedPath = url.resolvingSymlinksInPath().path
+        let attributes = try? FileManager.default.attributesOfItem(atPath: resolvedPath)
+        return (attributes?[.size] as? NSNumber)?.int64Value
     }
 
     static func mimeType(for pathExtension: String) -> String {

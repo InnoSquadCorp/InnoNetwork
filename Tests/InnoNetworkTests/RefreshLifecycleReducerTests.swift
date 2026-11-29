@@ -52,7 +52,7 @@ struct RefreshLifecycleReducerTests {
         let id = UUID()
         let task = Task<String, Error> { "token" }
         defer { task.cancel() }
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let now = Duration.seconds(1_700_000_000)
         let inFlight = RefreshLifecycleReducer.reduce(
             state: .initial,
             event: .start(id: id, task: task),
@@ -71,7 +71,7 @@ struct RefreshLifecycleReducerTests {
             Issue.record("failure should enter cooldown")
             return
         }
-        #expect(until == now.addingTimeInterval(5))
+        #expect(until == now + .seconds(5))
         // The cooldown phase carries the original error untouched so callers
         // can surface the actual transport / decode failure to consumers.
         guard
@@ -90,7 +90,7 @@ struct RefreshLifecycleReducerTests {
         let id = UUID()
         let task = Task<String, Error> { "token" }
         defer { task.cancel() }
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let now = Duration.seconds(1_700_000_000)
         let inFlight = RefreshLifecycleReducer.reduce(
             state: .initial,
             event: .start(id: id, task: task),
@@ -235,10 +235,10 @@ struct RefreshLifecycleReducerTests {
 
     @Test("expired cooldown returns to idle but preserves failure count")
     func expiredCooldownReturnsToIdle() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let now = Duration.seconds(1_700_000_000)
         let state = RefreshLifecycleState(
             phase: .cooldown(
-                until: now.addingTimeInterval(-1),
+                until: now - .seconds(1),
                 lastError: NetworkError.configuration(reason: .invalidRequest("cooldown"))
             ),
             consecutiveFailures: 3
@@ -259,7 +259,7 @@ struct RefreshLifecycleReducerTests {
     }
 
     private func context(
-        now: Date = Date(timeIntervalSince1970: 1_700_000_000),
+        now: Duration = .seconds(1_700_000_000),
         cooldown: RefreshFailureCooldown = .exponentialBackoff(base: 1, max: 30)
     ) -> RefreshLifecycleContext {
         RefreshLifecycleContext(now: now, failureCooldown: cooldown)

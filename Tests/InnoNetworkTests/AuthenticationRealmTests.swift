@@ -1,4 +1,5 @@
 import Foundation
+import InnoNetworkTestSupport
 import Testing
 
 @testable import InnoNetwork
@@ -72,7 +73,7 @@ struct AuthenticationRealmTests {
     @Test("One realm's refresh cooldown does not block another realm")
     func cooldownIsIsolatedByRealm() async throws {
         let calls = RealmRefreshCalls()
-        let now = Date(timeIntervalSince1970: 1_000)
+        let clock = TestClock(epoch: Date(timeIntervalSince1970: 1_000))
         let policy = RefreshTokenPolicy(
             realmForRequest: { request in
                 request.url?.host == "a.example.test" ? "a" : "b"
@@ -85,7 +86,7 @@ struct AuthenticationRealmTests {
                 return "fresh-\(realm.rawValue)"
             }
         )
-        let coordinator = RefreshTokenCoordinator(policy: policy, now: { now })
+        let coordinator = RefreshTokenCoordinator(policy: policy, clock: clock)
         let aRequest = URLRequest(url: URL(string: "https://a.example.test/value")!)
         let bRequest = URLRequest(url: URL(string: "https://b.example.test/value")!)
 

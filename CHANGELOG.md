@@ -211,6 +211,38 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   and in `NetworkOperation`. The work could start first, and a cancellation
   that arrived in between reached it only later: the work ran its next
   callback and could return a value to a caller that had already cancelled.
+- Start the WebSocket receive loop when the connection opens, not when the
+  task resumes. A `receive()` pending during the handshake failed just before
+  the completion that carries the HTTP status, so a `401` or `403` was
+  classified as a transport failure and retried until the reconnect budget ran
+  out. A message the server sent right after the handshake could also be read
+  before the task was connected, and was dropped.
+- Count only live uploads against `UploadResourcePolicy.maximumTrackedTasks`.
+  Finished uploads counted too and are never evicted under the default policy,
+  so a manager refused every upload after 256 in its lifetime. A retry now
+  needs a free slot, and a background completion for an unknown task is
+  adopted even at the limit.
+- Keep background upload restoration alive when its first caller is
+  cancelled. The cancelled task listing came back empty and was recorded as
+  the session's answer, so uploads from the previous launch stayed unrestored
+  for the life of the manager.
+- Apply the encoder's date, data and number strategies to a value wrapped in
+  `AnyEncodable` and to a top-level query value. Both were encoded with the
+  value's own `encode(to:)`: a `Date` became seconds since 2001, `Data` a list
+  of bytes and `Decimal` its stored fields.
+- Measure the fixed-window `RateLimitExecutionPolicy` and the refresh failure
+  cooldown on the monotonic clock. A wall clock set back stalled every
+  rate-limited request, or blocked token refresh, for as long as the jump. The
+  cooldown is also decided from one clock reading, so a caller that arrives as
+  it ends can no longer start a refresh the coordinator does not track.
+- Size a symbolic link in `MultipartFormData` by its target. The size
+  estimate, the in-memory cap check and a part's `Content-Length` used the
+  link's own size.
+- Measure download inactivity from when URLSession reported bytes. The
+  `taskInactivityTimeout` watchdog measured from when the manager processed
+  them, so while one download's file was being committed every other download
+  looked stalled and was cancelled. The watchdog also no longer cancels a
+  download whose finished file is waiting to be committed.
 
 ## [6.1.1] - 2026-10-07
 

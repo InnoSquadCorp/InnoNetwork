@@ -110,6 +110,7 @@ package enum WebSocketLifecycleReducer: StateReducer {
                 effects: [
                     .cancelReconnect,
                     .startHeartbeat,
+                    .startReceiveLoop,
                     .publishConnected(protocolName: protocolName),
                 ]
             )

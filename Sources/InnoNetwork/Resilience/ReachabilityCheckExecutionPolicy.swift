@@ -12,7 +12,7 @@ import Foundation
 /// instead of a 30-second timeout. If the snapshot reports
 /// `.requiresConnection`, the policy waits briefly for a fresh
 /// signal before either forwarding, surfacing offline, or throwing
-/// ``NetworkError/underlying(_:_:)`` (with `code = 4002`). The ``Mode`` switch lets the
+/// ``NetworkError/reachability(_:_:_:)`` (with `errorCode == 4002`). The ``Mode`` switch lets the
 /// policy log-only without rejecting — useful for staged
 /// rollouts where the team wants telemetry before tightening the
 /// gate.
@@ -53,7 +53,7 @@ public struct ReachabilityCheckExecutionPolicy: RequestExecutionPolicy {
     public let mode: Mode
     /// Maximum time, in seconds, to wait while reachability remains
     /// `.requiresConnection` before surfacing
-    /// ``NetworkError/underlying(_:_:)`` (with `code = 4002`).
+    /// ``NetworkError/reachability(_:_:_:)`` (with `errorCode == 4002`).
     ///
     /// Negative values passed to the initializer are clamped to `0`.
     public let suspensionWaitTimeout: TimeInterval
@@ -68,7 +68,7 @@ public struct ReachabilityCheckExecutionPolicy: RequestExecutionPolicy {
     ///     Defaults to `.requireOnline`.
     ///   - suspensionWaitTimeout: TimeInterval, in seconds, to wait for
     ///     `.requiresConnection` to recover before throwing
-    ///     ``NetworkError/underlying(_:_:)`` (with `code = 4002`). Defaults to `1.0` and is
+    ///     ``NetworkError/reachability(_:_:_:)`` (with `errorCode == 4002`). Defaults to `1.0` and is
     ///     clamped with `max(0, suspensionWaitTimeout)`.
     public init(
         monitor: any NetworkMonitoring,

@@ -62,6 +62,9 @@ let restored = await manager.restoreTasks()
 Create only one live manager for a background session identifier. Call
 ``UploadManager/restoreTasks()`` before presenting transfer state after launch;
 starting a new background upload performs this restoration automatically.
+Concurrent callers share one manager-owned restoration; cancelling a caller does
+not cancel it or make it report an empty session, and only `shutdown()` ends it
+early.
 Foundation owns the transfer bytes, while `taskDescription` carries a private
 versioned descriptor containing the opaque logical task identifier and active
 or user-paused intent used for reattachment. Legacy identifier-only tasks
@@ -95,7 +98,19 @@ that Foundation happened to suspend.
 
 ### Long-lived manager resources
 
-`maximumRetainedTerminalTasks` bounds logical task history, not the exact
+`maximumTrackedTasks` (default 256) bounds live work: uploads that have not
+reached a terminal state, plus starts, retries and restorations still being
+admitted. Completed and failed tasks do not count, so a long-lived manager keeps
+accepting uploads however many have finished. At the limit a new upload or a
+retry fails with `resourceLimitExceeded` and an excess restored background task
+is cancelled; a background completion for an unknown task is still adopted
+because it adds no live work.
+
+`maximumRetainedTerminalTasks` alone bounds terminal history, the finished
+tasks still returned by ``UploadManager/allTasks()`` and available to retry.
+The default `nil` keeps every terminal task for the manager's lifetime; set a
+finite value for a manager that runs many uploads. It bounds logical task
+history, not the exact
 system-task ID history needed to reject delayed callbacks. Consecutive retired
 IDs compress into one interval; sparse IDs require one interval per isolated
 ID. `maximumIdentifierRanges` (default 4,096) bounds each manager/channel history.
