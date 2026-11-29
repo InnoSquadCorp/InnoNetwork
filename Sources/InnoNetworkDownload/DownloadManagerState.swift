@@ -19,6 +19,9 @@ struct DownloadManagerState {
 
     // Transfer command serialization and manager-owned workers.
     var inactivityWatchdogTask: Task<Void, Never>?
+    /// Test seam: awaited at fixed points of an inactivity sweep. Internal so
+    /// only `@testable` package tests can install it; `nil` in production.
+    var inactivitySweepObserver: (@Sendable (DownloadInactivitySweepPoint) async -> Void)?
     var pausingTaskIDs: Set<String> = []
     var resumingTaskIDs: Set<String> = []
     var pausingTaskIdentifiers: [String: Int] = [:]

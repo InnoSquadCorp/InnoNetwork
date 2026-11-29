@@ -18,6 +18,15 @@ import os
 ///   the watchdog first observes it;
 /// - an attempt that ended (completed, failed, cancelled, paused) loses its
 ///   runtime mapping, and the watchdog prunes its entry on the next sweep.
+///
+/// Every write stamps the entry with a monotonically increasing sequence
+/// number. A sweep takes ``pruneMark()`` before it collects live attempts and
+/// prunes only entries last written up to that mark, so an attempt that
+/// registered and reported (for example, delivered its failure) while the
+/// sweep was collecting survives that sweep. The ledger therefore holds at
+/// most the live attempts plus the attempts written since the latest sweep
+/// began; a retired attempt is dropped by the first sweep that starts after
+/// its last callback.
 final class DownloadTransferActivityLedger: Sendable {
     /// What the watchdog learns about one attempt.
     enum Observation: Equatable, Sendable {
@@ -31,12 +40,30 @@ final class DownloadTransferActivityLedger: Sendable {
         case lastActivity(ContinuousClock.Instant)
     }
 
+    /// Opaque position in the ledger's write order, taken by a sweep before
+    /// it collects live attempts.
+    struct PruneMark: Sendable, Equatable {
+        fileprivate let sequence: UInt64
+    }
+
     private struct Entry: Sendable {
         var lastActivity: ContinuousClock.Instant
         var hasDeliveredCompletion = false
+        /// Sequence number of the latest write to this entry.
+        var writeSequence: UInt64
     }
 
-    private let entries = OSAllocatedUnfairLock<[Int: Entry]>(initialState: [:])
+    private struct State: Sendable {
+        var entries: [Int: Entry] = [:]
+        var lastSequence: UInt64 = 0
+
+        mutating func nextSequence() -> UInt64 {
+            lastSequence &+= 1
+            return lastSequence
+        }
+    }
+
+    private let state = OSAllocatedUnfairLock<State>(initialState: State())
 
     init() {}
 
@@ -45,12 +72,14 @@ final class DownloadTransferActivityLedger: Sendable {
         taskIdentifier: Int,
         at instant: ContinuousClock.Instant = ContinuousClock.now
     ) {
-        entries.withLock { entries in
-            if var entry = entries[taskIdentifier] {
+        state.withLock { state in
+            let sequence = state.nextSequence()
+            if var entry = state.entries[taskIdentifier] {
                 entry.lastActivity = max(entry.lastActivity, instant)
-                entries[taskIdentifier] = entry
+                entry.writeSequence = sequence
+                state.entries[taskIdentifier] = entry
             } else {
-                entries[taskIdentifier] = Entry(lastActivity: instant)
+                state.entries[taskIdentifier] = Entry(lastActivity: instant, writeSequence: sequence)
             }
         }
     }
@@ -60,17 +89,21 @@ final class DownloadTransferActivityLedger: Sendable {
         taskIdentifier: Int,
         at instant: ContinuousClock.Instant = ContinuousClock.now
     ) {
-        entries.withLock { entries in
-            var entry = entries[taskIdentifier] ?? Entry(lastActivity: instant)
+        state.withLock { state in
+            let sequence = state.nextSequence()
+            var entry =
+                state.entries[taskIdentifier]
+                ?? Entry(lastActivity: instant, writeSequence: sequence)
             entry.lastActivity = max(entry.lastActivity, instant)
             entry.hasDeliveredCompletion = true
-            entries[taskIdentifier] = entry
+            entry.writeSequence = sequence
+            state.entries[taskIdentifier] = entry
         }
     }
 
     /// The most recent activity URLSession reported for `taskIdentifier`.
     func lastActivity(taskIdentifier: Int) -> ContinuousClock.Instant? {
-        entries.withLock { $0[taskIdentifier]?.lastActivity }
+        state.withLock { $0.entries[taskIdentifier]?.lastActivity }
     }
 
     /// Reads the attempt's state for the watchdog, recording `now` as its
@@ -81,9 +114,12 @@ final class DownloadTransferActivityLedger: Sendable {
         taskIdentifier: Int,
         now: ContinuousClock.Instant
     ) -> Observation {
-        entries.withLock { entries in
-            guard let entry = entries[taskIdentifier] else {
-                entries[taskIdentifier] = Entry(lastActivity: now)
+        state.withLock { state in
+            guard let entry = state.entries[taskIdentifier] else {
+                state.entries[taskIdentifier] = Entry(
+                    lastActivity: now,
+                    writeSequence: state.nextSequence()
+                )
                 return .firstObserved
             }
             if entry.hasDeliveredCompletion {
@@ -95,13 +131,32 @@ final class DownloadTransferActivityLedger: Sendable {
 
     /// Whether URLSession delivered the outcome of `taskIdentifier`.
     func hasDeliveredCompletion(taskIdentifier: Int) -> Bool {
-        entries.withLock { $0[taskIdentifier]?.hasDeliveredCompletion == true }
+        state.withLock { $0.entries[taskIdentifier]?.hasDeliveredCompletion == true }
     }
 
-    /// Drops entries of attempts that no longer have a runtime mapping.
-    func retainEntries(for liveTaskIdentifiers: Set<Int>) {
-        entries.withLock { entries in
-            entries = entries.filter { liveTaskIdentifiers.contains($0.key) }
+    /// Marks the current end of the write order. Take it before collecting
+    /// the live attempts a prune is computed from.
+    func pruneMark() -> PruneMark {
+        state.withLock { PruneMark(sequence: $0.lastSequence) }
+    }
+
+    /// Drops entries of attempts that had no runtime mapping, but only those
+    /// last written at or before `mark`. An entry written after the mark may
+    /// belong to an attempt that registered after `liveTaskIdentifiers` was
+    /// collected, so it survives until a later sweep.
+    func retainEntries(
+        for liveTaskIdentifiers: Set<Int>,
+        writtenAfter mark: PruneMark
+    ) {
+        state.withLock { state in
+            state.entries = state.entries.filter { identifier, entry in
+                liveTaskIdentifiers.contains(identifier) || entry.writeSequence > mark.sequence
+            }
         }
+    }
+
+    /// Number of attempts the ledger currently tracks.
+    var entryCount: Int {
+        state.withLock { $0.entries.count }
     }
 }

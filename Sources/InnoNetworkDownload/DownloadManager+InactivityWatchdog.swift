@@ -5,7 +5,30 @@ import Foundation
 // interleaved with unrelated lifecycle / event-handling code. All methods
 // stay actor-isolated. Inactivity is read from `DownloadTransferActivityLedger`,
 // which the delegate callbacks stamp, never from the serial event consumer.
+/// Fixed points of an inactivity sweep that package tests can observe to
+/// place delegate activity deterministically.
+enum DownloadInactivitySweepPoint: Sendable, Equatable {
+    /// The sweep collected the attempts that currently have a runtime mapping.
+    case liveAttemptsCollected
+    /// The sweep judged `taskIdentifier` stalled and is about to claim it.
+    case willClaimCancellation(taskIdentifier: Int)
+    /// The destructive-lifecycle claim for `taskIdentifier` was admitted.
+    case didClaimCancellation(taskIdentifier: Int)
+}
+
 extension DownloadManager {
+
+    /// Installs or clears the sweep observer used by package tests.
+    func setInactivitySweepObserver(
+        _ observer: (@Sendable (DownloadInactivitySweepPoint) async -> Void)?
+    ) {
+        managerState.inactivitySweepObserver = observer
+    }
+
+    private func notifyInactivitySweep(_ point: DownloadInactivitySweepPoint) async {
+        guard let observer = managerState.inactivitySweepObserver else { return }
+        await observer(point)
+    }
 
     func startInactivityWatchdog(timeout: Duration) {
         guard !isShutdown, managerState.inactivityWatchdogTask == nil else { return }
@@ -32,6 +55,11 @@ extension DownloadManager {
     func cancelInactiveDownloads(timeout: Duration) async {
         guard let activityLedger = transferActivityLedger else { return }
         let now = ContinuousClock().now
+        // Taken before the live set is collected across the awaits below: an
+        // attempt that registers and reports in the meantime is missing from
+        // that set, and its entry (possibly a delivered-completion flag) must
+        // survive this sweep's prune.
+        let pruneMark = activityLedger.pruneMark()
         let tasks = await runtimeRegistry.allTasks()
         var liveTaskIdentifiers = Set<Int>()
         for task in tasks {
@@ -39,10 +67,11 @@ extension DownloadManager {
                 liveTaskIdentifiers.insert(urlTask.taskIdentifier)
             }
         }
+        await notifyInactivitySweep(.liveAttemptsCollected)
         // Instants of attempts that ended, were paused, or were replaced by a
         // retry have no runtime mapping any more. A newer attempt always has a
         // new identifier, so it never inherits a stale instant.
-        activityLedger.retainEntries(for: liveTaskIdentifiers)
+        activityLedger.retainEntries(for: liveTaskIdentifiers, writtenAfter: pruneMark)
 
         for task in tasks {
             let expectedLifecycle = await task.lifecycleSnapshot()
@@ -84,6 +113,7 @@ extension DownloadManager {
             )
             await cancelInactiveDownload(
                 task,
+                timeout: timeout,
                 expectedLifecycle: expectedLifecycle,
                 expectedTaskIdentifier: expectedTaskIdentifier,
                 expectedURLTask: expectedURLTask
@@ -91,8 +121,18 @@ extension DownloadManager {
         }
     }
 
+    /// Whether URLSession reported activity for `taskIdentifier` within
+    /// `timeout`. An attempt with no recorded activity is not active.
+    private func hasRecentActivity(taskIdentifier: Int, timeout: Duration) -> Bool {
+        guard let lastActivity = transferActivityLedger?.lastActivity(taskIdentifier: taskIdentifier) else {
+            return false
+        }
+        return ContinuousClock().now - lastActivity <= timeout
+    }
+
     private func cancelInactiveDownload(
         _ task: DownloadTask,
+        timeout: Duration,
         expectedLifecycle: DownloadTaskLifecycleSnapshot,
         expectedTaskIdentifier: Int,
         expectedURLTask: any DownloadURLTask
@@ -106,6 +146,13 @@ extension DownloadManager {
         // waits behind the consumer. Completion wins then; cancelling would
         // make the queued completion discard a finished download. Only the
         // stalled attempt is closed, so a newer attempt keeps its admission.
+        await notifyInactivitySweep(.willClaimCancellation(taskIdentifier: expectedTaskIdentifier))
+        // URLSession may have reported bytes since the sweep read the ledger
+        // (`waitForRestore()` and the ownership check await). Checking before
+        // the claim keeps the usual revival from closing completion admission.
+        guard !hasRecentActivity(taskIdentifier: expectedTaskIdentifier, timeout: timeout) else {
+            return
+        }
         guard
             await claimDestructiveLifecycle(
                 taskID: task.id,
@@ -114,6 +161,7 @@ extension DownloadManager {
         else {
             return
         }
+        await notifyInactivitySweep(.didClaimCancellation(taskIdentifier: expectedTaskIdentifier))
         // The claim can wait for a delegate stage to finish. Re-validate that
         // the same attempt is still the live one and has no delivered outcome.
         guard
@@ -124,6 +172,16 @@ extension DownloadManager {
             let currentURLTask = await runtimeRegistry.urlTask(for: task.id),
             currentURLTask.taskIdentifier == expectedTaskIdentifier
         else {
+            return
+        }
+        // The claim can wait, so look at activity once more. The claim already
+        // closed this attempt's completion admission; a revived attempt gets it
+        // back (`openAttempt` does nothing once a journal exists).
+        guard !hasRecentActivity(taskIdentifier: expectedTaskIdentifier, timeout: timeout) else {
+            completionAdmissionGate.openAttempt(
+                taskID: task.id,
+                taskIdentifier: expectedTaskIdentifier
+            )
             return
         }
         guard
