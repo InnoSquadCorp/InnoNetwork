@@ -235,6 +235,9 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   rate-limited request, or blocked token refresh, for as long as the jump. The
   cooldown is also decided from one clock reading, so a caller that arrives as
   it ends can no longer start a refresh the coordinator does not track.
+- Size a symbolic link in `MultipartFormData` by its target. The size
+  estimate, the in-memory cap check and a part's `Content-Length` used the
+  link's own size.
 
 ## [6.1.1] - 2026-10-07
 
