@@ -174,16 +174,14 @@ extension DownloadManager {
         else {
             return
         }
-        // The claim can wait, so look at activity once more. The claim already
-        // closed this attempt's completion admission; a revived attempt gets it
-        // back (`openAttempt` does nothing once a journal exists).
-        guard !hasRecentActivity(taskIdentifier: expectedTaskIdentifier, timeout: timeout) else {
-            completionAdmissionGate.openAttempt(
-                taskID: task.id,
-                taskIdentifier: expectedTaskIdentifier
-            )
-            return
-        }
+        // Deliberately no activity check here. The claim has already closed
+        // this attempt's completion admission, so a success callback arriving
+        // from now on is refused and Foundation discards its file without any
+        // completion event. Backing out (even with a reopen) could then leave
+        // the task `.downloading` on a URLSession task that already finished.
+        // Like `cancel(_:)`, the watchdog carries the cancel through once it
+        // holds the claim; the aborts above only fire when the attempt is over
+        // or another command owns the task.
         guard
             await task.requestCancellationClaimingPersistenceCleanup(
                 ifMatching: expectedLifecycle

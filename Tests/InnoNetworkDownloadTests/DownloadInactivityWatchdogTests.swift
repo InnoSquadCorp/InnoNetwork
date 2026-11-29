@@ -363,8 +363,8 @@ struct DownloadInactivityWatchdogTests {
         await fixture.harness.manager.shutdown()
     }
 
-    @Test("Bytes reported after the cancellation claim keep the attempt alive and its completion admitted")
-    func activityAfterClaimReopensAttempt() async throws {
+    @Test("Bytes reported after the cancellation claim do not stop the cancel in that sweep")
+    func activityAfterClaimStillCancels() async throws {
         let fixture = try WatchdogCommitFixture(label: "inactivity-activity-after-claim")
         defer { fixture.cleanup() }
         let started = try await fixture.startDownload(name: "revived-after-claim")
@@ -374,12 +374,51 @@ struct DownloadInactivityWatchdogTests {
         )
 
         #expect(points.contains(.didClaimCancellation(taskIdentifier: started.identifier)))
-        #expect(await started.task.state == .downloading)
-        #expect(started.urlTask.cancelCount == 0)
-        // The claim closed the attempt's completion admission; the watchdog
-        // must have reopened it.
-        try await fixture.expectCompletionAdmitted(for: started)
+        // Like `cancel(_:)`, the watchdog never backs out once it holds the
+        // claim: the claim has already closed the attempt's completion
+        // admission, so backing out could strand a refused completion.
+        #expect(await started.task.state == .cancelled)
+        #expect(started.urlTask.cancelCount >= 1)
         await fixture.harness.manager.shutdown()
+    }
+
+    @Test("A success completion refused after the cancellation claim ends the task cancelled in that sweep")
+    func completionRefusedAfterClaimEndsCancelled() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-completion-after-claim")
+        defer { fixture.cleanup() }
+        let started = try await fixture.startDownload(name: "finished-after-claim")
+        let harness = fixture.harness
+        let identifier = started.identifier
+        await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+        try await Task.sleep(for: fixture.sweepTimeout * 3)
+
+        // After the claim, URLSession reports the last bytes and finishes the
+        // attempt. The closed admission refuses the stage, so no completion
+        // event is ever sent for it.
+        let finishedAfterClaim = WatchdogProbe<Bool>()
+        await harness.manager.setInactivitySweepObserver { point in
+            guard point == .didClaimCancellation(taskIdentifier: identifier) else { return }
+            harness.injectDelegateProgress(
+                taskIdentifier: identifier,
+                bytesWritten: 8,
+                totalBytesWritten: 8,
+                totalBytesExpectedToWrite: 8
+            )
+            do {
+                try fixture.finish(started)
+                await finishedAfterClaim.set(true)
+            } catch {
+                Issue.record("Could not deliver the finished attempt: \(error)")
+            }
+        }
+        await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+        await harness.manager.setInactivitySweepObserver(nil)
+
+        #expect(await finishedAfterClaim.value == true)
+        #expect(try harness.completionStager.hasArtifacts(forTaskID: started.task.id) == false)
+        #expect(await started.task.state == .cancelled, "the task must not be left downloading on a finished attempt")
+        #expect(started.urlTask.cancelCount >= 1)
+        await harness.manager.shutdown()
     }
 
     // MARK: - Pruning during a sweep
