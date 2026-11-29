@@ -389,6 +389,22 @@ package actor DownloadTaskPersistence {
         try await store.abandonCommit(id: id, metadata: metadata)
     }
 
+    /// Ends the commit whose `.committing` record carries exactly `metadata`
+    /// because its journal is being discarded, as a cancellation does.
+    ///
+    /// The terminal record keeps the metadata and records no outcome. It is
+    /// the tombstone a cancellation leaves: restoration removes it together
+    /// with the residue under the metadata's staging key and reports
+    /// nothing, where an abandoned commit would be reported as failed.
+    ///
+    /// - Returns: Whether the record was still that commit's and was ended.
+    package func discardCommit(
+        id: String,
+        metadata: CommitMetadata?
+    ) async throws -> Bool {
+        try await store.discardCommit(id: id, metadata: metadata)
+    }
+
     package func acknowledgeCommitOutcome(
         id: String,
         metadata: CommitMetadata,

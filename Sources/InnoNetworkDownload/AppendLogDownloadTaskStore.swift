@@ -457,10 +457,23 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
         )
     }
 
+    package func discardCommit(
+        id: String,
+        metadata: DownloadTaskPersistence.CommitMetadata?
+    ) async throws -> Bool {
+        try await transitionCommitToTerminal(
+            id: id,
+            metadata: metadata,
+            outcome: nil
+        )
+    }
+
+    /// - Parameter outcome: The outcome the terminal record keeps, or `nil`
+    ///   for the tombstone of a discarded commit.
     private func transitionCommitToTerminal(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata?,
-        outcome: DownloadTaskPersistence.CommitOutcome
+        outcome: DownloadTaskPersistence.CommitOutcome?
     ) async throws -> Bool {
         let didFinish = OSAllocatedUnfairLock(initialState: false)
         try await mutate(durability: .crashCriticalCommit) { state in

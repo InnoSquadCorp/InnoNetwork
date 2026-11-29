@@ -48,6 +48,12 @@ package protocol DownloadTaskStore: Actor {
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata?
     ) async throws -> Bool
+    /// Ends a `.committing` record whose metadata is exactly `metadata` with
+    /// a terminal record that keeps the metadata and has no commit outcome.
+    func discardCommit(
+        id: String,
+        metadata: DownloadTaskPersistence.CommitMetadata?
+    ) async throws -> Bool
     func acknowledgeCommitOutcome(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata,

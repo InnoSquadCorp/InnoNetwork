@@ -230,31 +230,105 @@ struct DownloadCompletionJournalRestoreTests {
         #expect(await harness.persistence.record(forID: fixture.taskID)?.commitOutcome == .finished)
     }
 
-    @Test("Cancel retry cancelAll and shutdown preserve a recoverable committing journal")
-    func lifecycleMutationsPreserveRecoverableJournal() async throws {
-        let fixture = try JournalRestoreFixture(label: "lifecycle-protection")
+    @Test("Retry installs a restored commit that failed once its destination is usable")
+    func retryInstallsRestoredFailedCommit() async throws {
+        let fixture = try JournalRestoreFixture(label: "restored-retry")
         defer { fixture.cleanup() }
         let completion = try fixture.stagePayload("recover me")
-        let blockedParent = fixture.rootURL.appendingPathComponent("blocked", isDirectory: false)
-        try Data("not a directory".utf8).write(to: blockedParent)
-        fixture.destinationURL = blockedParent.appendingPathComponent("payload.bin")
-        let record = fixture.record(lifecycle: .active)
-
-        let harness = try fixture.makeHarness(records: [record])
+        let blockedParent = try fixture.blockDestinationParent()
+        let harness = try fixture.makeHarness(records: [fixture.record(lifecycle: .active)])
         #expect(await harness.manager.waitForRestoration())
         let task = try #require(await harness.manager.task(withId: fixture.taskID))
         #expect(await task.state == .failed)
         #expect(await harness.persistence.record(forID: fixture.taskID)?.lifecycle == .committing)
 
-        await harness.manager.cancel(task)
+        // Still blocked: the commit fails again and keeps its journal.
         await harness.manager.retry(task)
-        await harness.manager.cancelAll()
+        #expect(await task.state == .failed)
         #expect(await harness.persistence.record(forID: fixture.taskID)?.lifecycle == .committing)
         #expect(try fixture.stager.load(forKey: completion.manifest.key) == completion)
 
+        try FileManager.default.removeItem(at: blockedParent)
+        try FileManager.default.createDirectory(at: blockedParent, withIntermediateDirectories: false)
+        await harness.manager.retry(task)
+
+        #expect(await task.state == .completed)
+        #expect(try Data(contentsOf: fixture.destinationURL) == Data("recover me".utf8))
+        #expect(await harness.persistence.record(forID: fixture.taskID) == nil)
+        #expect(throws: Error.self) {
+            try fixture.stager.load(forKey: completion.manifest.key)
+        }
+        #expect(harness.stubSession.createdTasks.isEmpty)
         await harness.manager.shutdown()
+    }
+
+    @Test("Cancel discards a restored commit that failed")
+    func cancelDiscardsRestoredFailedCommit() async throws {
+        let fixture = try JournalRestoreFixture(label: "restored-cancel")
+        defer { fixture.cleanup() }
+        let completion = try fixture.stagePayload("discard me")
+        _ = try fixture.blockDestinationParent()
+        let harness = try fixture.makeHarness(records: [fixture.record(lifecycle: .active)])
+        #expect(await harness.manager.waitForRestoration())
+        let task = try #require(await harness.manager.task(withId: fixture.taskID))
+        #expect(await task.state == .failed)
+
+        await harness.manager.cancel(task)
+
+        #expect(await harness.persistence.record(forID: fixture.taskID) == nil)
+        #expect(throws: Error.self) {
+            try fixture.stager.load(forKey: completion.manifest.key)
+        }
+        #expect(await harness.manager.task(withId: fixture.taskID) == nil)
+        await harness.manager.shutdown()
+    }
+
+    @Test("Shutdown preserves the journal of a restored commit that failed")
+    func shutdownPreservesRestoredFailedCommit() async throws {
+        let fixture = try JournalRestoreFixture(label: "restored-shutdown")
+        defer { fixture.cleanup() }
+        let completion = try fixture.stagePayload("keep me")
+        _ = try fixture.blockDestinationParent()
+        let harness = try fixture.makeHarness(records: [fixture.record(lifecycle: .active)])
+        #expect(await harness.manager.waitForRestoration())
+        let task = try #require(await harness.manager.task(withId: fixture.taskID))
+        #expect(await task.state == .failed)
+
+        await harness.manager.shutdown()
+
         #expect(await harness.persistence.record(forID: fixture.taskID)?.lifecycle == .committing)
         #expect(try fixture.stager.load(forKey: completion.manifest.key) == completion)
+    }
+
+    @Test("The tombstone of a discarded commit is removed with its residue and reported nowhere")
+    func discardedCommitTombstoneIsPrunedSilently() async throws {
+        let fixture = try JournalRestoreFixture(label: "discarded-tombstone")
+        defer { fixture.cleanup() }
+        let completion = try fixture.stagePayload("cancelled payload")
+        try FileManager.default.createDirectory(
+            at: fixture.destinationURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let destinationStageURL = fixture.destinationStageURL(for: completion)
+        try Data("partial".utf8).write(to: destinationStageURL)
+        // A cancellation that ended the commit durably and stopped before
+        // removing the journal leaves this record behind.
+        let record = fixture.record(
+            lifecycle: .terminal,
+            commitMetadata: fixture.metadata(for: completion)
+        )
+
+        let harness = try fixture.makeHarness(records: [record])
+        #expect(await harness.manager.waitForRestoration())
+
+        #expect(await harness.persistence.record(forID: fixture.taskID) == nil)
+        #expect(await harness.manager.task(withId: fixture.taskID) == nil)
+        #expect(throws: Error.self) {
+            try fixture.stager.load(forKey: completion.manifest.key)
+        }
+        #expect(FileManager.default.fileExists(atPath: destinationStageURL.path) == false)
+        #expect(FileManager.default.fileExists(atPath: fixture.destinationURL.path) == false)
+        await harness.manager.shutdown()
     }
 }
 
@@ -344,6 +418,15 @@ private final class JournalRestoreFixture {
             prepopulatedRecords: records,
             preinstalledStubs: preinstalledStubs
         )
+    }
+
+    /// Puts a regular file where the destination's parent directory belongs,
+    /// so the commit replayed at launch fails, and returns its location.
+    func blockDestinationParent() throws -> URL {
+        let blockedParent = rootURL.appendingPathComponent("blocked", isDirectory: false)
+        try Data("not a directory".utf8).write(to: blockedParent)
+        destinationURL = blockedParent.appendingPathComponent("payload.bin")
+        return blockedParent
     }
 
     func destinationStageURL(for completion: StagedCompletion) -> URL {

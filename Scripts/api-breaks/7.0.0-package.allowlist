@@ -35,3 +35,4 @@ API breakage: accessor RefreshLifecycleContext.now.Get() has return type change 
 API breakage: constructor RefreshLifecycleContext.init(now:failureCooldown:) has parameter 0 type change from Foundation.Date to Swift.Duration
 API breakage: constructor RefreshTokenCoordinator.init(policy:now:) has been removed
 API breakage: constructor UploadManager.init(configuration:session:channel:backgroundCompletionStore:invalidationTimeout:startPreparationHook:terminalPublicationHook:) has been removed
+API breakage: func DownloadTaskStore.discardCommit(id:metadata:) has been added as a protocol requirement

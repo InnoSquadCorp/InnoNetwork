@@ -243,6 +243,17 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   them, so while one download's file was being committed every other download
   looked stalled and was cancelled. The watchdog also no longer cancels a
   download whose finished file is waiting to be committed.
+- Retry and cancel a download whose finished file could not be moved to its
+  destination, for example on a full volume. The task failed with
+  `DownloadError.fileSystemError`, and `retry(_:)` and `cancel(_:)` did
+  nothing until the next launch moved the kept file. `retry(_:)` now moves
+  the kept file again without downloading it, and downloads it again only
+  when the kept file can no longer be moved. `cancel(_:)`, `cancelAll()` and
+  `cancelAll(matching:)` delete the kept file, so a later launch no longer
+  completes a cancelled download.
+- Leave a download that has not failed alone in `retry(_:)`. The call closed
+  the running attempt's completion admission, so its finished file was
+  refused and the task stayed `.downloading`.
 
 ## [6.1.1] - 2026-10-07
 

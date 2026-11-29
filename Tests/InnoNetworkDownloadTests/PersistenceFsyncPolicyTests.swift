@@ -127,6 +127,14 @@ private actor FailingUpsertDownloadTaskStore: DownloadTaskStore {
         throw PersistenceTestError.upsertFailed
     }
 
+    func discardCommit(
+        id: String,
+        metadata: DownloadTaskPersistence.CommitMetadata?
+    ) async throws -> Bool {
+        _ = (id, metadata)
+        throw PersistenceTestError.upsertFailed
+    }
+
     func acknowledgeCommitOutcome(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata,

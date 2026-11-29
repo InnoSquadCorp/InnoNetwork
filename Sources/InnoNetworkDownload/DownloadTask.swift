@@ -42,6 +42,9 @@ private struct DownloadTaskLifecycleState {
     /// Bounded restoration admissions for staged completions.
     var admitsRestoredSuccessWhilePaused = false
     var admitsMissingSystemRestoredSuccess = false
+    /// The task failed while committing a finished transfer, and the
+    /// completion journal it was installing stays for a retry of the commit.
+    var hasDeferredCommit = false
 }
 
 /// Actor-owned serialization claims for competing lifecycle effects.
@@ -394,6 +397,97 @@ public actor DownloadTask: Identifiable {
         return .transitioned
     }
 
+    /// Whether the task failed while committing a finished transfer and its
+    /// completion journal waits for a retry of the commit.
+    var hasDeferredCommit: Bool { lifecycle.hasDeferredCommit }
+
+    /// Ends a commit attempt as `.failed` while its completion journal stays
+    /// for a retry of the commit. The failure and the deferred commit become
+    /// visible in the same actor turn.
+    ///
+    /// Like every other failure, the task stays in failure finalization
+    /// until the caller has published the failure and calls
+    /// ``finishFailureFinalization()``, so a retry or a cancellation never
+    /// acts on a failure whose events are still on their way.
+    ///
+    /// - Parameter terminalClaimHeld: Whether the committing path holds the
+    ///   terminal transition claim it took before the commit.
+    func finishDeferredCommitFailure(
+        error: DownloadError,
+        terminalClaimHeld: Bool
+    ) -> Bool {
+        let didFail: Bool
+        if terminalClaimHeld {
+            didFail = finishClaimedTerminalTransition(to: .failed, error: error)
+        } else {
+            didFail = transitionToTerminal(.failed, error: error) == .transitioned
+        }
+        if didFail {
+            lifecycle.hasDeferredCommit = true
+            transitionClaims.failureFinalizationInProgress = true
+        }
+        return didFail
+    }
+
+    /// Reopens a task whose commit failed, so its completion journal can be
+    /// installed again, as a new generation of the same transfer.
+    ///
+    /// The task moves to `.downloading`, the state a finished transfer has
+    /// while its file is committed. Unlike ``beginManualRetry()``, it keeps
+    /// its progress and retry counts: the transfer is not repeated. A
+    /// cancellation that claimed the task first, or discarded the journal,
+    /// wins.
+    func beginCommitRetry() async -> DownloadTaskLifecycleSnapshot? {
+        while transitionClaims.terminalPersistenceCleanupClaimed {
+            await withCheckedContinuation { continuation in
+                transitionClaims.terminalPersistenceCleanupWaiters.append(continuation)
+            }
+        }
+        guard lifecycle.hasDeferredCommit,
+            lifecycle.state == .failed,
+            !transitionClaims.pendingCancellation,
+            !transitionClaims.manualRetryInvalidatedByCancellation,
+            !transitionClaims.failureFinalizationInProgress
+        else { return nil }
+        lifecycle.hasDeferredCommit = false
+        lifecycle.error = nil
+        transitionClaims.terminalTransitionClaimed = false
+        updateState(.idle)
+        startAttempt(generation: lifecycle.generation + 1, attempt: 0)
+        updateState(.downloading)
+        return lifecycleSnapshot()
+    }
+
+    /// Claims the discard of a failed commit's journal. Until
+    /// ``releaseTerminalPersistenceCleanupClaim()``, a retry of the commit or
+    /// of the transfer waits, and no other discard or cancellation cleanup
+    /// starts.
+    ///
+    /// A discard or cleanup already in progress is waited for, then the task
+    /// is judged again: the caller learns whether a failed commit still owns
+    /// the task instead of losing its request to the one in progress.
+    func claimDeferredCommitDiscard() async -> Bool {
+        while transitionClaims.terminalPersistenceCleanupClaimed {
+            await withCheckedContinuation { continuation in
+                transitionClaims.terminalPersistenceCleanupWaiters.append(continuation)
+            }
+        }
+        guard lifecycle.hasDeferredCommit, lifecycle.state == .failed else { return false }
+        transitionClaims.terminalPersistenceCleanupClaimed = true
+        return true
+    }
+
+    /// Records that the discarded commit was cancelled: neither the commit
+    /// nor the transfer is retried any more, as for any cancelled failure.
+    func invalidateRetryAfterCommitDiscard() {
+        transitionClaims.manualRetryInvalidatedByCancellation = true
+    }
+
+    /// Ends the deferred commit once its journal is gone.
+    func endDeferredCommit() {
+        lifecycle.hasDeferredCommit = false
+    }
+
     func transitionToFailureFinalizing(
         error: DownloadError
     ) -> DownloadTerminalTransitionResult {
@@ -463,6 +557,12 @@ public actor DownloadTask: Identifiable {
             guard result == .busy, transitionClaims.pendingCancellation else { return result }
             await waitForTerminalTransitionClaimResolution()
         }
+    }
+
+    /// Visible for tests: how many callers wait for the terminal persistence
+    /// cleanup claim to be released.
+    var terminalPersistenceCleanupWaiterCount: Int {
+        transitionClaims.terminalPersistenceCleanupWaiters.count
     }
 
     func releaseTerminalPersistenceCleanupClaim() {
@@ -613,6 +713,7 @@ public actor DownloadTask: Identifiable {
         transitionClaims.failureFinalizationInProgress = false
         lifecycle.admitsRestoredSuccessWhilePaused = false
         lifecycle.admitsMissingSystemRestoredSuccess = false
+        lifecycle.hasDeferredCommit = false
         transitionClaims.manualRetryInvalidatedByCancellation = false
         releaseStartPersistenceClaim()
         resumeTerminalTransitionClaimWaiters()

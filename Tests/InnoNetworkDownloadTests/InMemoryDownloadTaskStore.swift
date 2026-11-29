@@ -434,10 +434,21 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         )
     }
 
+    func discardCommit(
+        id: String,
+        metadata: DownloadTaskPersistence.CommitMetadata?
+    ) async throws -> Bool {
+        try await transitionCommitToTerminal(
+            id: id,
+            metadata: metadata,
+            outcome: nil
+        )
+    }
+
     private func transitionCommitToTerminal(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata?,
-        outcome: DownloadTaskPersistence.CommitOutcome
+        outcome: DownloadTaskPersistence.CommitOutcome?
     ) async throws -> Bool {
         if suspendsTerminalWrites {
             await withCheckedContinuation { continuation in

@@ -400,6 +400,25 @@ public actor DownloadManager {
         }
     }
 
+    /// Retries a failed download.
+    ///
+    /// When the transfer itself failed, the retry starts a new transfer of
+    /// the task's URL with a fresh retry budget, as a new
+    /// ``DownloadTask/generation``.
+    ///
+    /// When the transfer finished but moving the file to the destination
+    /// failed, the task failed with ``DownloadError/fileSystemError(_:)`` and
+    /// the downloaded file stays in the manager's completion journal. The
+    /// retry then installs that file again without downloading it: the task
+    /// becomes a new generation in ``DownloadState/downloading`` and ends
+    /// ``DownloadState/completed``, or ``DownloadState/failed`` with the file
+    /// kept for another retry when the destination is still unusable. Fix
+    /// the cause first, for example by freeing storage. Only when the kept
+    /// file can no longer be installed — it is missing or no longer matches
+    /// its record — is it discarded and the file downloaded again.
+    ///
+    /// Tasks that did not fail, and failed tasks that were cancelled, are
+    /// left as they are.
     public func retry(_ task: DownloadTask) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
@@ -407,7 +426,19 @@ public actor DownloadManager {
         guard await runtimeRegistry.owns(task) else { return }
         await waitForRestoreFailureDrain(taskID: task.id)
         await task.waitForFailureFinalization()
-        guard await claimDestructiveLifecycle(taskID: task.id) else { return }
+        // Only a failed task is retried. The claim below closes completion
+        // admission, so claiming for a running attempt, or for one a
+        // concurrent retry just started, would refuse its finished file.
+        guard await task.state == .failed else { return }
+        if !(await claimDestructiveLifecycle(taskID: task.id)) {
+            // A completion journal owns the task. The journal of a failed
+            // commit is installed again; one that can never be installed is
+            // discarded so the transfer can run again.
+            guard await retryDeferredCommit(task) == .journalDiscarded,
+                await task.state == .failed,
+                await claimDestructiveLifecycle(taskID: task.id)
+            else { return }
+        }
         await task.endRestoredSuccessAdmission()
         managerState.provisionalBackgroundRestoreFailureIDs.remove(task.id)
         managerState.pendingRestoreFailures.remove(task.id)

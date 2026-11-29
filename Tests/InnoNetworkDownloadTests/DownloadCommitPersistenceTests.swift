@@ -398,6 +398,50 @@ struct DownloadCommitPersistenceTests {
         #expect(abandonedPopulated.commitOutcome == .abandoned)
     }
 
+    @Test("discardCommit ends only the exact commit and leaves a tombstone without an outcome")
+    func discardCommitLeavesTombstone() async throws {
+        let fixture = makeDiskFixture(label: "discard")
+        defer { try? FileManager.default.removeItem(at: fixture.baseDirectory) }
+        let persistence = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        try await persistence.upsert(
+            id: fixture.id,
+            url: fixture.url,
+            destinationURL: fixture.destinationURL
+        )
+        let metadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard"
+        )
+        let otherMetadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard-other"
+        )
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata) == false)
+        #expect(try await persistence.beginCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: otherMetadata) == false)
+        #expect(await persistence.record(forID: fixture.id)?.lifecycle == .committing)
+
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata))
+
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        let tombstone = try #require(await reader.record(forID: fixture.id))
+        #expect(tombstone.lifecycle == .terminal)
+        #expect(tombstone.commitMetadata == metadata)
+        #expect(tombstone.commitOutcome == nil)
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata) == false)
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata) == false)
+        try await persistence.remove(id: fixture.id)
+        #expect(await persistence.record(forID: fixture.id) == nil)
+    }
+
     @Test("Generic persistence mutations cannot alter or delete a committing row")
     func genericMutationsPreserveCommittingRecord() async throws {
         let fixture = makeDiskFixture(label: "generic-guard")
