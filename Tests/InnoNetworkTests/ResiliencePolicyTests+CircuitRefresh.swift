@@ -141,15 +141,14 @@ extension ResiliencePolicyTests {
             }
         }
         let script = RefreshScript()
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let nowBox = OSAllocatedUnfairLock<Date>(initialState: now)
+        let clock = TestClock(epoch: Date(timeIntervalSince1970: 1_700_000_000))
         let coordinator = RefreshTokenCoordinator(
             policy: RefreshTokenPolicy(
                 failureCooldown: .exponentialBackoff(base: 5, max: 60),
                 currentToken: { "old" },
                 refreshToken: { try await script.next() }
             ),
-            now: { nowBox.withLock { $0 } }
+            clock: clock
         )
         let request = URLRequest(url: URL(string: "https://api.example.com/users/1")!)
 
@@ -165,7 +164,7 @@ extension ResiliencePolicyTests {
         #expect(await script.calls == 1)
 
         // Advancing past the cooldown window allows another attempt.
-        nowBox.withLock { $0 = now.addingTimeInterval(6) }
+        clock.advance(by: .seconds(6))
         await #expect(throws: NetworkError.self) {
             _ = try await coordinator.refreshAndApply(to: request)
         }

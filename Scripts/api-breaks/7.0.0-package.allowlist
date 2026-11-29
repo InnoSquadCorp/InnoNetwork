@@ -29,3 +29,8 @@ API breakage: func DownloadFailureCoordinator.resumePersistedRetry(task:plan:res
 API breakage: func DownloadFailureCoordinator.resumePersistedRetry(task:plan:restart:) has been renamed to func resumePersistedRetry(_:restart:)
 API breakage: func DownloadTaskStore.rewriteRetryPlan(id:replacing:with:retryCount:totalRetryCount:resumeData:) has been added as a protocol requirement
 API breakage: enumelement WebSocketLifecycleEffect.startReceiveLoop has been added as a new enum case
+API breakage: enumelement RefreshLifecyclePhase.cooldown has declared type change from (InnoNetwork.RefreshLifecyclePhase.Type) -> (Foundation.Date, any Swift.Error) -> InnoNetwork.RefreshLifecyclePhase to (InnoNetwork.RefreshLifecyclePhase.Type) -> (Swift.Duration, any Swift.Error) -> InnoNetwork.RefreshLifecyclePhase
+API breakage: var RefreshLifecycleContext.now has declared type change from Foundation.Date to Swift.Duration
+API breakage: accessor RefreshLifecycleContext.now.Get() has return type change from Foundation.Date to Swift.Duration
+API breakage: constructor RefreshLifecycleContext.init(now:failureCooldown:) has parameter 0 type change from Foundation.Date to Swift.Duration
+API breakage: constructor RefreshTokenCoordinator.init(policy:now:) has been removed

@@ -18,7 +18,7 @@ package final class RequestExecutionRuntime: Sendable {
     ) {
         let now: @Sendable () -> Date = { clock.now() }
         self.refreshCoordinator = configuration.refreshTokenPolicy.map {
-            RefreshTokenCoordinator(policy: $0, now: now)
+            RefreshTokenCoordinator(policy: $0, clock: clock)
         }
         self.requestCoalescer = RequestCoalescer(now: now)
         self.circuitBreakers = CircuitBreakerRegistry(clock: clock)

@@ -230,6 +230,11 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `AnyEncodable` and to a top-level query value. Both were encoded with the
   value's own `encode(to:)`: a `Date` became seconds since 2001, `Data` a list
   of bytes and `Decimal` its stored fields.
+- Measure the fixed-window `RateLimitExecutionPolicy` and the refresh failure
+  cooldown on the monotonic clock. A wall clock set back stalled every
+  rate-limited request, or blocked token refresh, for as long as the jump. The
+  cooldown is also decided from one clock reading, so a caller that arrives as
+  it ends can no longer start a refresh the coordinator does not track.
 
 ## [6.1.1] - 2026-10-07
 

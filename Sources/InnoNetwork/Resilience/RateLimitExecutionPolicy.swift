@@ -43,7 +43,10 @@ package actor FixedWindowRequestLimiter {
     package let interval: Duration
 
     private let clock: any InnoNetworkClock
-    private var windowStart: Date?
+    /// Start of the current window on the clock's monotonic timeline. A
+    /// wall-clock correction must neither stall nor refill the window, so the
+    /// limiter never compares `Date` values.
+    private var windowStart: Duration?
     private var admissions = 0
 
     package init(
@@ -59,10 +62,9 @@ package actor FixedWindowRequestLimiter {
     package func acquire() async throws {
         while true {
             try Task.checkCancellation()
-            let now = clock.now()
+            let now = clock.monotonicNow()
             if let windowStart {
-                let elapsed = now.timeIntervalSince(windowStart)
-                if elapsed >= interval / .seconds(1) {
+                if now - windowStart >= interval {
                     self.windowStart = now
                     admissions = 0
                 }
@@ -76,11 +78,11 @@ package actor FixedWindowRequestLimiter {
             }
 
             guard let windowStart else { continue }
-            let elapsed = max(0, now.timeIntervalSince(windowStart))
-            let remaining = max(0, interval / .seconds(1) - elapsed)
+            let elapsed = max(.zero, now - windowStart)
+            let remaining = max(.zero, interval - elapsed)
             // Recheck the window after every slice; a timer slice ending is
             // not permission to admit another request.
-            try await clock.sleep(forSeconds: min(SchedulingTime.maximumSleepSeconds, remaining))
+            try await clock.sleep(for: min(SchedulingTime.maximumSleepSlice, remaining))
         }
     }
 }
