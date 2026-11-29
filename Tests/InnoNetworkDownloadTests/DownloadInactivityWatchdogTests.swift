@@ -201,7 +201,162 @@ struct DownloadInactivityWatchdogTests {
         await harness.manager.shutdown()
     }
 
+    // MARK: - Busy consumer and journaled completions
+    //
+    // These tests drive the watchdog sweep directly with a short timeout. The
+    // configured timeout is long, so the background poll never ticks during a
+    // test. Barriers decide what has happened; the only sleep lets more than
+    // the sweep's timeout elapse.
+
+    @Test("Progress reported while the consumer is blocked on another commit keeps a task alive")
+    func progressReportedDuringBlockedCommitKeepsTaskAlive() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-busy-consumer")
+        defer { fixture.cleanup() }
+        let blocker = try await fixture.startDownload(name: "blocker")
+        let healthy = try await fixture.startDownload(name: "healthy")
+        await fixture.harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+
+        fixture.harness.injectDelegateProgress(
+            taskIdentifier: healthy.identifier,
+            bytesWritten: 16,
+            totalBytesWritten: 16,
+            totalBytesExpectedToWrite: 1024
+        )
+        #expect(
+            await waitForWatchdogCondition {
+                await healthy.task.progress.totalBytesWritten == 16
+            }
+        )
+
+        // Block the single delegate consumer inside the blocker's commit.
+        await fixture.harness.store.suspendUpserts()
+        try fixture.finish(blocker)
+        #expect(
+            await waitForWatchdogCondition {
+                await fixture.harness.store.pendingUpsertCount == 1
+            }
+        )
+
+        try await Task.sleep(for: fixture.sweepTimeout * 3)
+        // URLSession keeps reporting bytes; the blocked consumer cannot apply
+        // them yet.
+        fixture.harness.injectDelegateProgress(
+            taskIdentifier: healthy.identifier,
+            bytesWritten: 16,
+            totalBytesWritten: 32,
+            totalBytesExpectedToWrite: 1024
+        )
+        await fixture.harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+
+        #expect(
+            await healthy.task.progress.totalBytesWritten == 16,
+            "the consumer must still be blocked when the watchdog sweeps"
+        )
+        #expect(await healthy.task.state == .downloading)
+        #expect(healthy.urlTask.cancelCount == 0, "reported progress must keep the task alive")
+
+        await fixture.harness.store.resumeUpserts()
+        #expect(await waitForTaskState(blocker.task, timeout: 5.0) { $0.isTerminal })
+        #expect(await blocker.task.state == .completed)
+        #expect(
+            await waitForWatchdogCondition {
+                await healthy.task.progress.totalBytesWritten == 32
+            }
+        )
+        #expect(await healthy.task.state == .downloading)
+
+        await fixture.harness.manager.cancel(healthy.task)
+        await fixture.harness.manager.shutdown()
+    }
+
+    @Test("A finished payload queued behind a blocked consumer is not cancelled and completes")
+    func queuedJournaledCompletionIsNotCancelled() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-queued-journal")
+        defer { fixture.cleanup() }
+        let blocker = try await fixture.startDownload(name: "blocker")
+        let finished = try await fixture.startDownload(name: "finished")
+        await fixture.harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+
+        await fixture.harness.store.suspendUpserts()
+        try fixture.finish(blocker)
+        #expect(
+            await waitForWatchdogCondition {
+                await fixture.harness.store.pendingUpsertCount == 1
+            }
+        )
+        // The delegate journals the finished payload synchronously; its
+        // completion event waits behind the blocked consumer.
+        try fixture.finish(finished)
+        #expect(try fixture.harness.completionStager.hasArtifacts(forTaskID: finished.task.id))
+
+        try await Task.sleep(for: fixture.sweepTimeout * 3)
+        await fixture.harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+
+        #expect(await finished.task.state == .downloading)
+        #expect(finished.urlTask.cancelCount == 0)
+
+        await fixture.harness.store.resumeUpserts()
+        #expect(await waitForTaskState(blocker.task, timeout: 5.0) { $0.isTerminal })
+        #expect(await waitForTaskState(finished.task, timeout: 5.0) { $0.isTerminal })
+        #expect(await blocker.task.state == .completed)
+        #expect(await finished.task.state == .completed)
+        #expect(try Data(contentsOf: finished.task.destinationURL) == fixture.body(for: finished))
+
+        await fixture.harness.manager.shutdown()
+    }
+
+    @Test("A journal written before the completion event is delivered wins over the watchdog")
+    func journalBeforeDeliveredCompletionIsNotCancelled() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-undelivered-journal")
+        defer { fixture.cleanup() }
+        let started = try await fixture.startDownload(name: "journaled")
+        await fixture.harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+
+        // Reproduce the delegate between journaling the payload and handing
+        // its completion to the manager.
+        let gate = fixture.harness.completionAdmissionGate
+        #expect(gate.beginStaging(taskID: started.task.id, taskIdentifier: started.identifier))
+        let bodyURL = try fixture.writeBody(for: started)
+        let staged = try fixture.harness.completionStager.stage(
+            bodyURL,
+            taskID: started.task.id,
+            originalRequestURL: started.sourceURL,
+            currentRequestURL: started.sourceURL
+        )
+        gate.finishStaging(taskID: started.task.id, taskIdentifier: started.identifier, journaled: true)
+
+        try await Task.sleep(for: fixture.sweepTimeout * 3)
+        await fixture.harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+
+        #expect(await started.task.state == .downloading)
+        #expect(started.urlTask.cancelCount == 0)
+
+        fixture.harness.injectDelegateCompletion(
+            taskIdentifier: started.identifier,
+            taskDescription: started.task.id,
+            requestURL: started.sourceURL,
+            journaled: staged
+        )
+        #expect(await waitForTaskState(started.task, timeout: 5.0) { $0.isTerminal })
+        #expect(await started.task.state == .completed)
+        #expect(try Data(contentsOf: started.task.destinationURL) == fixture.body(for: started))
+
+        await fixture.harness.manager.shutdown()
+    }
+
     // MARK: - Helpers
+
+    private func waitForWatchdogCondition(
+        timeout: TimeInterval = 5.0,
+        _ condition: @Sendable () async -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(TestWaitBudget.upperBound(timeout))
+        while Date() < deadline {
+            if await condition() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return await condition()
+    }
 
     private func waitForRuntimeTaskIdentifier(
         manager: DownloadManager,
@@ -228,5 +383,88 @@ struct DownloadInactivityWatchdogTests {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         return condition()
+    }
+}
+
+
+/// A stub harness whose watchdog is configured but never ticks on its own, so
+/// a test drives each sweep with ``sweepTimeout`` and finishes attempts
+/// through the production delegate.
+private struct WatchdogCommitFixture {
+    struct StartedDownload {
+        let task: DownloadTask
+        let identifier: Int
+        let urlTask: StubDownloadURLTask
+        let sourceURL: URL
+        let name: String
+    }
+
+    let harness: StubDownloadHarness
+    let rootURL: URL
+    let sweepTimeout: Duration = .milliseconds(100)
+
+    init(label: String) throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "inno-download-watchdog-\(label)-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        self.rootURL = rootURL
+        self.harness = try StubDownloadHarness(
+            taskInactivityTimeout: .seconds(3600),
+            label: label,
+            persistenceBaseDirectoryURL: rootURL
+        )
+    }
+
+    func startDownload(name: String) async throws -> StartedDownload {
+        let sourceURL = try #require(URL(string: "https://example.invalid/\(name).bin"))
+        let task = await harness.startDownload(
+            url: sourceURL,
+            destinationURL: rootURL.appendingPathComponent("\(name).bin", isDirectory: false)
+        )
+        let identifier = try #require(
+            await waitForRuntimeTaskIdentifier(manager: harness.manager, task: task, timeout: 5.0)
+        )
+        let urlTask = try #require(
+            harness.stubSession.createdTasks.first { $0.taskIdentifier == identifier }
+        )
+        #expect(await waitForTaskState(task, timeout: 5.0) { $0 == .downloading })
+        return StartedDownload(
+            task: task,
+            identifier: identifier,
+            urlTask: urlTask,
+            sourceURL: sourceURL,
+            name: name
+        )
+    }
+
+    func body(for download: StartedDownload) -> Data {
+        Data("payload-of-\(download.name)".utf8)
+    }
+
+    /// Writes the file Foundation would hand to `didFinishDownloadingTo`.
+    func writeBody(for download: StartedDownload) throws -> URL {
+        let bodyURL = rootURL.appendingPathComponent(
+            "CFNetworkDownload-\(download.name).tmp",
+            isDirectory: false
+        )
+        try body(for: download).write(to: bodyURL)
+        return bodyURL
+    }
+
+    /// Reports the attempt finished through the production delegate, which
+    /// journals the payload synchronously and queues the completion event.
+    func finish(_ download: StartedDownload) throws {
+        let attempt = StubDownloadURLTask(
+            taskIdentifier: download.identifier,
+            request: URLRequest(url: download.sourceURL)
+        )
+        attempt.taskDescription = download.task.id
+        harness.delegate.handleFinishedDownload(attempt, location: try writeBody(for: download))
+    }
+
+    func cleanup() {
+        try? FileManager.default.removeItem(at: rootURL)
     }
 }

@@ -219,6 +219,24 @@ final class StubDownloadHarness: Sendable {
         )
     }
 
+    /// Hands a payload the test already journaled to the manager the way the
+    /// delegate does right after staging it.
+    func injectDelegateCompletion(
+        taskIdentifier: Int,
+        taskDescription: String,
+        requestURL: URL,
+        journaled completion: StagedCompletion
+    ) {
+        callbacks.handleCompletion(
+            taskIdentifier: taskIdentifier,
+            taskDescription: taskDescription,
+            originalRequestURL: requestURL,
+            currentRequestURL: requestURL,
+            payload: .journaled(completion),
+            error: nil
+        )
+    }
+
     func injectBackgroundEventsFinished() {
         callbacks.handleBackgroundEventsFinished(
             completion: backgroundCompletionStore.take()

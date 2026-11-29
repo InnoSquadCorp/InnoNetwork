@@ -68,6 +68,9 @@ public actor DownloadManager {
     nonisolated let lifecycleGate: DownloadLifecycleGate
     let eventHub: TaskEventHub<DownloadEvent>
     let delegateEventChannel: DownloadDelegateEventChannel
+    /// Per-attempt URLSession activity stamped at delegate-callback time.
+    /// Present only when the inactivity watchdog is configured.
+    let transferActivityLedger: DownloadTransferActivityLedger?
     /// Drains delegate events into actor-isolated handlers; finished and
     /// awaited in ``shutdown()`` so buffered completion files are consumed
     /// before teardown returns. Stored behind a nonisolated lock because it
@@ -171,6 +174,8 @@ public actor DownloadManager {
             )
         let completionAdmissionGate = delegate.completionAdmissionGate
         let delegateEventChannel = DownloadDelegateEventChannel()
+        let transferActivityLedger =
+            configuration.taskInactivityTimeout == nil ? nil : DownloadTransferActivityLedger()
         let invalidationBarrier = InvalidationBarrier()
         let shutdownBarrier = InvalidationBarrier()
         let runtimeRegistry = DownloadRuntimeRegistry()
@@ -247,16 +252,19 @@ public actor DownloadManager {
         self.eventHub = eventHub
         self.session = urlSession
         self.delegateEventChannel = delegateEventChannel
+        self.transferActivityLedger = transferActivityLedger
 
         // Delegate boundary: URL session's serial delegate queue invokes the
         // closures below synchronously. They enqueue value events into one
         // channel. Its single consumer awaits actor-isolated handling in FIFO
         // order; pending progress is coalesced per task while completions stay
-        // lossless.
+        // lossless. The activity ledger is stamped here, at callback time, so
+        // the inactivity watchdog never mistakes a busy consumer for a stall.
         callbacks.setHandlers(
             onProgress: {
-                [delegateEventChannel] taskIdentifier, bytesWritten, totalBytesWritten, totalBytesExpectedToWrite
-                in
+                [delegateEventChannel, transferActivityLedger]
+                taskIdentifier, bytesWritten, totalBytesWritten, totalBytesExpectedToWrite in
+                transferActivityLedger?.recordActivity(taskIdentifier: taskIdentifier)
                 delegateEventChannel.sendProgress(
                     taskIdentifier: taskIdentifier,
                     bytesWritten: bytesWritten,
@@ -265,7 +273,7 @@ public actor DownloadManager {
                 )
             },
             onCompletion: {
-                [delegateEventChannel]
+                [delegateEventChannel, transferActivityLedger]
                 taskIdentifier,
                 taskDescription,
                 originalRequestURL,
@@ -273,6 +281,7 @@ public actor DownloadManager {
                 payload,
                 error,
                 resumeData in
+                transferActivityLedger?.recordCompletionDelivered(taskIdentifier: taskIdentifier)
                 delegateEventChannel.sendCompletion(
                     taskIdentifier: taskIdentifier,
                     taskDescription: taskDescription,
@@ -460,8 +469,23 @@ public actor DownloadManager {
         }
     }
 
-    func claimDestructiveLifecycle(taskID: String) async -> Bool {
-        guard await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID) else {
+    /// Claims destructive lifecycle admission for `taskID`. With
+    /// `attemptIdentifier`, only that concrete URLSession attempt is closed,
+    /// so a newer attempt keeps its completion admission.
+    func claimDestructiveLifecycle(
+        taskID: String,
+        attemptIdentifier: Int? = nil
+    ) async -> Bool {
+        let admitted: Bool
+        if let attemptIdentifier {
+            admitted = await completionAdmissionGate.claimDestructiveLifecycle(
+                taskID: taskID,
+                taskIdentifier: attemptIdentifier
+            )
+        } else {
+            admitted = await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID)
+        }
+        guard admitted else {
             return false
         }
         guard !(await isCommitRecoveryProtected(taskID: taskID)) else {

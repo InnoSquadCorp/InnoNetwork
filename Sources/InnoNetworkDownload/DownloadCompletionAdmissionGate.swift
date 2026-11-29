@@ -130,10 +130,35 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     /// Waits for any in-progress delegate stage, then atomically closes future
     /// completion admission. Returns `false` when an existing journal won.
     package func claimDestructiveLifecycle(taskID: String) async -> Bool {
+        await claimDestructiveLifecycle(taskID: taskID, closingAttempt: nil)
+    }
+
+    /// Like ``claimDestructiveLifecycle(taskID:)``, but closes only the one
+    /// concrete attempt `taskIdentifier` (plus attempts never opened) instead
+    /// of every open attempt of the logical task.
+    ///
+    /// A caller that decided against one specific attempt, such as the
+    /// inactivity watchdog, uses this form: a newer attempt that was opened
+    /// after that decision keeps its completion admission. Returns `false`
+    /// when an existing journal won.
+    package func claimDestructiveLifecycle(
+        taskID: String,
+        taskIdentifier: Int
+    ) async -> Bool {
+        await claimDestructiveLifecycle(taskID: taskID, closingAttempt: taskIdentifier)
+    }
+
+    private func claimDestructiveLifecycle(
+        taskID: String,
+        closingAttempt taskIdentifier: Int?
+    ) async -> Bool {
         await withCheckedContinuation { continuation in
             let action = state.withLock { state -> ClaimAction in
                 state.closesUnknownAttemptsForTaskIDs.insert(taskID)
                 for key in state.phases.keys where key.taskID == taskID {
+                    guard taskIdentifier == nil || key.taskIdentifier == taskIdentifier else {
+                        continue
+                    }
                     if state.phases[key] == .open {
                         state.phases[key] = .closed
                     }

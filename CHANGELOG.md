@@ -238,6 +238,11 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 - Size a symbolic link in `MultipartFormData` by its target. The size
   estimate, the in-memory cap check and a part's `Content-Length` used the
   link's own size.
+- Measure download inactivity from when URLSession reported bytes. The
+  `taskInactivityTimeout` watchdog measured from when the manager processed
+  them, so while one download's file was being committed every other download
+  looked stalled and was cancelled. The watchdog also no longer cancels a
+  download whose finished file is waiting to be committed.
 
 ## [6.1.1] - 2026-10-07
 
