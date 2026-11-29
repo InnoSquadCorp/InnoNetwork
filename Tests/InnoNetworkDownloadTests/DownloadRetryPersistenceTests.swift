@@ -148,6 +148,8 @@ struct DownloadRetryPersistenceTests {
         )
 
         #expect(await waitForTaskState(task, timeout: 2.0) { $0 == .failed })
+        // The terminal marker is written after the state change.
+        await task.waitForFailureFinalization()
         let survivingTombstone = try #require(
             await firstHarness.persistence.record(forID: task.id)
         )
@@ -970,6 +972,8 @@ struct DownloadRetryPersistenceTests {
                 )
             )
             #expect(await waitForTaskState(task) { $0 == .failed })
+            // The terminal marker is written after the state change.
+            await task.waitForFailureFinalization()
             #expect(await harness.persistence.record(forID: task.id)?.lifecycle == .terminal)
 
             await harness.store.setRemoveFailure(false)
