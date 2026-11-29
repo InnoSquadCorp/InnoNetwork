@@ -217,6 +217,15 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   classified as a transport failure and retried until the reconnect budget ran
   out. A message the server sent right after the handshake could also be read
   before the task was connected, and was dropped.
+- Count only live uploads against `UploadResourcePolicy.maximumTrackedTasks`.
+  Finished uploads counted too and are never evicted under the default policy,
+  so a manager refused every upload after 256 in its lifetime. A retry now
+  needs a free slot, and a background completion for an unknown task is
+  adopted even at the limit.
+- Keep background upload restoration alive when its first caller is
+  cancelled. The cancelled task listing came back empty and was recorded as
+  the session's answer, so uploads from the previous launch stayed unrestored
+  for the life of the manager.
 
 ## [6.1.1] - 2026-10-07
 
