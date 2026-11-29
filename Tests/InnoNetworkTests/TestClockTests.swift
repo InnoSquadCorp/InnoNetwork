@@ -43,4 +43,20 @@ struct TestClockTests {
 
         #expect(await clock.waitForWaiters(count: 1, timeout: 0.01) == false)
     }
+
+    @Test("a condition wait cancelled before it registers returns at once", .timeLimit(.minutes(1)))
+    func cancelledConditionWaitDoesNotRegister() async {
+        let clock = TestClock()
+
+        // The task is already cancelled when the wait starts, so the wait's
+        // cancellation handler runs before the waiter can register. A waiter
+        // that registered anyway waits out its two-minute timeout, past this
+        // test's time limit, so nothing here asserts on elapsed time.
+        let waiter = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await clock.waitForWaiters(count: 1, timeout: 120)
+        }
+
+        #expect(await waiter.value == false)
+    }
 }
