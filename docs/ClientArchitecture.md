@@ -44,7 +44,8 @@ Built-in policies occupy the preflight and post-transport slots:
   with ETag, substitute `304` bodies, refresh stale entries in the background,
   and invalidate cached target URIs after successful unsafe methods.
 - `CircuitBreakerPolicy` short-circuits repeated per-host failures before
-  transport and surfaces open-circuit failures through `NetworkError.underlying`.
+  transport and surfaces open-circuit failures as
+  `NetworkError.policyRejected(.circuitOpen(CircuitBreakerOpenError))`.
 - `RequestExecutionPolicy` observes or wraps one raw transport attempt when
   applications need custom tracing, admission control, or response rewriting
   below interceptors but above `URLSession`.

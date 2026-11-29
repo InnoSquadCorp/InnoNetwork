@@ -77,8 +77,8 @@ public struct WebSocketReconnectPack: Sendable {
     ///   - jitterRatio: Symmetric jitter applied to the delay (`0...1`).
     ///   - maxDelay: Upper bound for the backoff delay; `0` leaves it uncapped.
     ///   - maxAttempts: Reconnect attempts allowed before the task fails.
-    ///   - maxTotalDuration: Wall-clock budget for one reconnect window; `0`
-    ///     disables it.
+    ///   - maxTotalDuration: Budget for one reconnect window, measured on the
+    ///     monotonic clock; `0` disables it.
     ///   - stabilityInterval: How long a connection must stay open before it
     ///     counts as recovered. A connection that drops sooner continues the
     ///     earlier attempt count and reconnect window instead of starting a

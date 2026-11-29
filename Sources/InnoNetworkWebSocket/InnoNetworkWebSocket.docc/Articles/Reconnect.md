@@ -81,6 +81,9 @@ delay(attempt) = min(maxReconnectDelay,
 delay        ±= delay × reconnectJitterRatio  (uniform)
 ```
 
+The cap applies only when it is positive. `WebSocketReconnectPack(maxDelay:)` defaults to
+`0`, which leaves the delay uncapped.
+
 Jitter prevents synchronised reconnect storms — when a server restarts and 10 000
 clients all try at the same moment with a fixed delay, the next failure is a thundering
 herd. A small jitter (10–20 %) is enough to spread the load.
