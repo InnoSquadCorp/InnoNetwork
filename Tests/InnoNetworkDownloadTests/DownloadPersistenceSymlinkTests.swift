@@ -317,18 +317,13 @@ struct DownloadPersistenceSymlinkTests {
             )
         )
 
-        do {
-            try await persistence.upsert(
-                id: "task",
-                url: URL(string: "https://example.invalid/temp-swap.bin")!,
-                destinationURL: fixture.parent.appendingPathComponent("destination.bin")
-            )
-            Issue.record("Expected the temporary inode replacement to abort checkpoint installation")
-        } catch let error as POSIXError {
-            #expect(error.code == .EBUSY)
-        } catch {
-            Issue.record("Expected POSIXError.EBUSY, got \(error)")
-        }
+        // The checkpoint is a compaction after the upsert's durable append:
+        // the swap aborts the compaction, not the upsert.
+        try await persistence.upsert(
+            id: "task",
+            url: URL(string: "https://example.invalid/temp-swap.bin")!,
+            destinationURL: fixture.parent.appendingPathComponent("destination.bin")
+        )
 
         #expect(swap.didSwap)
         #expect(try Data(contentsOf: sentinel) == sentinelData)
@@ -338,6 +333,11 @@ struct DownloadPersistenceSymlinkTests {
         )
         #expect(fileManager.fileExists(atPath: session.appendingPathComponent("checkpoint.json").path) == false)
         #expect(fileManager.fileExists(atPath: session.appendingPathComponent("checkpoint.tmp-race").path) == false)
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.base
+        )
+        #expect(await reader.record(forID: "task")?.lifecycle == .active)
     }
 }
 

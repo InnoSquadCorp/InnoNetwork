@@ -251,6 +251,11 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   when the kept file can no longer be moved. `cancel(_:)`, `cancelAll()` and
   `cancelAll(matching:)` delete the kept file, so a later launch no longer
   completes a cancelled download.
+- Report a download persistence write as successful once it is appended to
+  the log. When the compaction that followed failed, for example on a full
+  volume, the write was reported as failed although it was durable: a
+  download whose file was already installed failed, and the next launch
+  reported it completed. The compaction is now retried by a later write.
 - Leave a download that has not failed alone in `retry(_:)`. The call closed
   the running attempt's completion admission, so its finished file was
   refused and the task stayed `.downloading`.

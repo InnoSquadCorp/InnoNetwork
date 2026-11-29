@@ -35,7 +35,9 @@ writes a new checkpoint and truncates the event log.
 - **Disk full while appending**: surface the write error to the caller and do
   not mutate in-memory persistence state for that event.
 - **Disk full while compacting**: keep a recoverable checkpoint/log pair and
-  retry compaction on a later write.
+  retry compaction on a later write. Compaction runs only after the write
+  that triggers it is appended, so that write succeeds whatever the
+  compaction does; see [Compaction failure (7.0)](#compaction-failure-70).
 - **Malformed event suffix**: keep the events replayed before the corrupt
   suffix, durably write a fresh checkpoint, then quarantine the source log and
   create an empty active log. A checkpoint write failure leaves the source log
@@ -100,8 +102,36 @@ compares the current fingerprint with the stored one while it holds the lock:
 Every cooperating writer changes the fingerprint: an append grows the log, a
 compaction replaces the checkpoint with a new inode and truncates the log.
 A failed mutation leaves the previous fingerprint in place, so a partially
-applied write is replayed, not trusted.
+applied write is replayed, not trusted. A compaction that fails after a
+successful append clears the fingerprint for the same reason.
 
 One guarantee is narrower than before. Corruption that changes file contents
 without changing size or timestamps is detected when the store is next opened
 or after another writer changes the files, not at the very next mutation.
+
+## Compaction failure (7.0)
+
+Compaction runs after the triggering mutation has appended its events. Until
+7.0 a failed compaction made that mutation throw although its events were
+already durable. A download whose file was installed and whose finished
+receipt was logged was then reported as failed, and reported again as
+completed on the next launch.
+
+A mutation now succeeds once its append succeeds. A failed compaction is
+logged and the in-memory state keeps the mutation. The fingerprint is cleared,
+so the next mutation replays the files before it trusts any state, and the log
+counters still exceed the policy, so that mutation compacts again. Each
+failure point leaves files that replay to the records the mutation produced:
+
+| Compaction fails | `checkpoint.json` | `events.log` | A replay reads |
+| --- | --- | --- | --- |
+| Before the checkpoint is renamed into place | previous | every event | previous checkpoint, then every event |
+| After that rename (identity check, directory fsync) | new | every event | new checkpoint, then every event again |
+| Before the empty log is renamed into place | new | every event | new checkpoint, then every event again |
+| After that rename (identity check) | new | empty | new checkpoint |
+
+Replaying an event onto a checkpoint that already holds its effect changes
+nothing: an upsert carries the whole record and a removal removes it, so the
+last event for each id decides that record either way, and records no event
+names keep their checkpoint value. A failure before or during the append is
+still reported to the caller, as the recovery rules above require.

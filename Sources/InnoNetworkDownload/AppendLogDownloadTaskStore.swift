@@ -1,8 +1,11 @@
 import Darwin
 import Foundation
+import OSLog
 import os
 
 package actor AppendLogDownloadTaskStore: DownloadTaskStore {
+    private static let logger = Logger(subsystem: "innosquad.network.download", category: "Persistence")
+
     private enum MutationDurability {
         case configured
         case crashCriticalCommit
@@ -803,37 +806,64 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
             fsyncPolicy: effectiveFsyncPolicy,
             fsync: fsync
         )
+        // The events are in the log, so the mutation has happened: a replay
+        // of the files reproduces it. Nothing below may report it as failed.
         diskState.logEventCount += events.count
-        diskState.logSize = try Self.fileSize(
-            directoryDescriptor: directoryDescriptor,
-            name: Self.logName
-        )
         diskState.nextSequence += Int64(events.count)
+        var replaysFilesOnNextMutation = false
+        do {
+            diskState.logSize = try Self.fileSize(
+                directoryDescriptor: directoryDescriptor,
+                name: Self.logName
+            )
+        } catch {
+            // Unmeasured: the next mutation replays the files and measures.
+            replaysFilesOnNextMutation = true
+        }
 
         if Self.shouldCompact(state: diskState, policy: compactionPolicy) {
-            try Self.writeCheckpoint(
-                records: diskState.records,
-                urlToID: diskState.urlToID,
-                directoryDescriptor: directoryDescriptor,
-                operations: fileOperations,
-                fsyncPolicy: effectiveFsyncPolicy,
-                fsync: fsync
-            )
-            try Self.resetLog(
-                directoryDescriptor: directoryDescriptor,
-                operations: fileOperations
-            )
-            diskState.logEventCount = 0
-            diskState.tombstoneCount = 0
-            diskState.logSize = 0
+            do {
+                try Self.writeCheckpoint(
+                    records: diskState.records,
+                    urlToID: diskState.urlToID,
+                    directoryDescriptor: directoryDescriptor,
+                    operations: fileOperations,
+                    fsyncPolicy: effectiveFsyncPolicy,
+                    fsync: fsync
+                )
+                try Self.resetLog(
+                    directoryDescriptor: directoryDescriptor,
+                    operations: fileOperations
+                )
+                diskState.logEventCount = 0
+                diskState.tombstoneCount = 0
+                diskState.logSize = 0
+            } catch {
+                // For example a full volume. Each step either leaves its file
+                // as it was or replaces it whole, so the files still replay
+                // to `diskState`: an event replayed onto a checkpoint that
+                // already holds its effect sets the same record again. The
+                // counters stay above the policy, so the next write compacts
+                // again; it replays the files first, because which step
+                // failed decides what they hold now.
+                Self.logger.error(
+                    "Download persistence compaction failed after a durable append and will be retried on the next write: \(String(describing: error), privacy: .private(mask: .hash))"
+                )
+                replaysFilesOnNextMutation = true
+            }
         }
 
         state = diskState
         // Still under the lock: this is the state of the files that `state`
-        // now mirrors. A failure above leaves the previous fingerprint in
-        // place, which no longer matches the files, so the next mutation
-        // replays them instead of trusting a partially applied write.
-        diskFingerprint = Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor)
+        // now mirrors, unless a step after the append failed. Then `nil`
+        // makes the next mutation replay the files instead of trusting this
+        // state. A failure before or during the append leaves the previous
+        // fingerprint, which no longer matches the files, with the same
+        // effect.
+        diskFingerprint =
+            replaysFilesOnNextMutation
+            ? nil
+            : Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor)
     }
 
 }
