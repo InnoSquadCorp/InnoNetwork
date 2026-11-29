@@ -260,6 +260,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   pause looked for each phase it accepts in a separate write, so the resumed
   attempt could be recorded between two of them; the pause then found none
   and failed the download.
+- Keep the download inactivity watchdog from counting the time the app was
+  suspended. A background session keeps transferring while the app is
+  suspended but reports no progress to it, so the watchdog cancelled healthy
+  downloads as soon as the app ran again. The first check after a suspension
+  now cancels nothing and counts at most half the timeout of the gap, so a
+  transfer has time to report again and one that stays silent is still
+  cancelled.
 - Leave a download that has not failed alone in `retry(_:)`. The call closed
   the running attempt's completion admission, so its finished file was
   refused and the task stayed `.downloading`.

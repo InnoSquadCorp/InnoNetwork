@@ -490,6 +490,86 @@ struct DownloadInactivityWatchdogTests {
         await harness.manager.shutdown()
     }
 
+    // MARK: - Process suspension
+
+    @Test("The first tick after the process was suspended forgives the suspension instead of cancelling")
+    func tickAfterSuspensionForgivesSuspension() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-suspended")
+        defer { fixture.cleanup() }
+        let harness = fixture.harness
+        let started = try await fixture.startDownload(name: "suspended")
+        let timeout = fixture.sweepTimeout
+        let cadence = timeout / 2
+        // URLSession reported bytes, then the process stopped running for
+        // longer than the timeout while the system kept the transfer going.
+        harness.injectDelegateProgress(
+            taskIdentifier: started.identifier,
+            bytesWritten: 16,
+            totalBytesWritten: 16,
+            totalBytesExpectedToWrite: 1024
+        )
+        try await Task.sleep(for: timeout * 3)
+
+        // The first tick after the process resumes starts long after the
+        // previous one.
+        let resumedAt = ContinuousClock.now
+        await harness.manager.runInactivityWatchdogTick(
+            timeout: timeout,
+            cadence: cadence,
+            sinceLastTick: timeout * 30
+        )
+
+        #expect(started.urlTask.cancelCount == 0)
+        #expect(await started.task.state == .downloading)
+        // A gap this long is forgiven up to the present.
+        let ledger = try #require(await harness.manager.transferActivityLedger)
+        let lastActivity = try #require(ledger.lastActivity(taskIdentifier: started.identifier))
+        #expect(lastActivity >= resumedAt)
+
+        // A transfer that stays silent after the restart is still cancelled.
+        try await Task.sleep(for: timeout * 3)
+        await harness.manager.runInactivityWatchdogTick(
+            timeout: timeout,
+            cadence: cadence,
+            sinceLastTick: cadence
+        )
+        #expect(await started.task.state == .cancelled)
+        #expect(started.urlTask.cancelCount >= 1)
+        await harness.manager.shutdown()
+    }
+
+    @Test("A tick that is late only because the previous sweep was long does not erase a stall")
+    func longSweepDoesNotEraseStall() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-long-sweep")
+        defer { fixture.cleanup() }
+        let harness = fixture.harness
+        let started = try await fixture.startDownload(name: "stalled")
+        let timeout = fixture.sweepTimeout
+        let cadence = timeout / 2
+        await harness.manager.cancelInactiveDownloads(timeout: timeout)
+        try await Task.sleep(for: timeout * 3)
+
+        // A sweep that took longer than a cadence pushes the next tick past
+        // two cadences, which looks like a suspension.
+        await harness.manager.runInactivityWatchdogTick(
+            timeout: timeout,
+            cadence: cadence,
+            sinceLastTick: cadence * 3
+        )
+        #expect(started.urlTask.cancelCount == 0)
+
+        // Only the time beyond one cadence was forgiven, so the next tick on
+        // schedule still finds the attempt silent for longer than the timeout.
+        await harness.manager.runInactivityWatchdogTick(
+            timeout: timeout,
+            cadence: cadence,
+            sinceLastTick: cadence
+        )
+        #expect(await started.task.state == .cancelled)
+        #expect(started.urlTask.cancelCount >= 1)
+        await harness.manager.shutdown()
+    }
+
     // MARK: - Helpers
 
     private func waitForWatchdogCondition(
@@ -571,6 +651,38 @@ struct DownloadTransferActivityLedgerTests {
         ledger.retainEntries(for: [], writtenAfter: mark)
 
         #expect(ledger.hasDeliveredCompletion(taskIdentifier: 7))
+    }
+
+    @Test("Discounting inactivity moves pending attempts forward, never past now, and leaves delivered ones")
+    func discountMovesPendingEntriesForward() {
+        let ledger = DownloadTransferActivityLedger()
+        let start = ContinuousClock.now
+        let now = start.advanced(by: .seconds(20))
+        ledger.recordActivity(taskIdentifier: 1, at: start)
+        ledger.recordActivity(taskIdentifier: 2, at: start.advanced(by: .seconds(15)))
+        ledger.recordCompletionDelivered(taskIdentifier: 3, at: start)
+
+        ledger.discountInactivity(by: .seconds(10), upTo: now)
+
+        #expect(ledger.lastActivity(taskIdentifier: 1) == start.advanced(by: .seconds(10)))
+        #expect(ledger.lastActivity(taskIdentifier: 2) == now, "a discounted instant never passes now")
+        #expect(ledger.lastActivity(taskIdentifier: 3) == start)
+        #expect(ledger.observe(taskIdentifier: 3, now: now) == .completionDelivered)
+    }
+
+    @Test("Only a tick more than two cadences after the previous one follows a suspension")
+    func suspensionNeedsMoreThanTwoCadences() {
+        let cadence = Duration.seconds(5)
+        #expect(DownloadManager.inactivityTickFollowsSuspension(sinceLastTick: cadence, cadence: cadence) == false)
+        #expect(
+            DownloadManager.inactivityTickFollowsSuspension(sinceLastTick: cadence * 2, cadence: cadence) == false
+        )
+        #expect(
+            DownloadManager.inactivityTickFollowsSuspension(
+                sinceLastTick: cadence * 2 + .milliseconds(1),
+                cadence: cadence
+            )
+        )
     }
 }
 

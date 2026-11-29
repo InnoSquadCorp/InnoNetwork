@@ -39,8 +39,16 @@ extension DownloadManager {
 
     func runInactivityWatchdog(timeout: Duration) async {
         // Poll at half the timeout so worst-case detection latency is
-        // bounded by `timeout * 1.5` for any stall.
+        // bounded by `timeout * 1.5` of running time for any stall.
         let cadence = max(Duration.milliseconds(50), timeout / 2)
+        // The gap is measured from the start of one tick to the start of
+        // the next, not as the lateness of the sleep alone, so a suspension
+        // during a sweep shows in it just like one during the sleep. The
+        // continuous clock keeps running while the process is suspended: a
+        // pending sleep ends as soon as the process runs again, and the gap
+        // holds the whole suspension.
+        let clock = ContinuousClock()
+        var previousTick = clock.now
         while !Task.isCancelled, !isShutdown {
             do {
                 try await Task.sleep(for: cadence)
@@ -48,8 +56,64 @@ extension DownloadManager {
                 return
             }
             if Task.isCancelled || isShutdown { return }
-            await cancelInactiveDownloads(timeout: timeout)
+            let tick = clock.now
+            await runInactivityWatchdogTick(
+                timeout: timeout,
+                cadence: cadence,
+                sinceLastTick: tick - previousTick
+            )
+            previousTick = tick
         }
+    }
+
+    /// One watchdog tick. `sinceLastTick` is how long ago the previous tick
+    /// started.
+    ///
+    /// A tick that follows a suspension of the process cancels nothing. The
+    /// activity URLSession recorded before the suspension is stale: a
+    /// background session keeps transferring while the app is suspended, but
+    /// it reports no bytes to a process that is not running. Measuring from
+    /// that activity would cancel healthy downloads, so the tick forgives
+    /// every attempt the time beyond one cadence: at most one cadence of the
+    /// gap counts as inactivity. A transfer that reported bytes until the
+    /// suspension then has at least half the timeout to report again, and
+    /// one that is really stalled is cancelled by a later tick.
+    ///
+    /// Only the excess is forgiven, not the whole quiet time. A sweep that
+    /// takes longer than a cadence also widens the next gap, and restarting
+    /// every measurement there could erase a real stall on every other tick
+    /// forever; forgiving the excess still lets each tick add a cadence.
+    func runInactivityWatchdogTick(
+        timeout: Duration,
+        cadence: Duration,
+        sinceLastTick: Duration
+    ) async {
+        guard let activityLedger = transferActivityLedger else { return }
+        guard !Self.inactivityTickFollowsSuspension(sinceLastTick: sinceLastTick, cadence: cadence) else {
+            activityLedger.discountInactivity(by: sinceLastTick - cadence, upTo: ContinuousClock.now)
+            Self.logger.notice(
+                "Inactivity watchdog resumed \(String(describing: sinceLastTick), privacy: .public) after its previous tick; forgiving the time the process was not running instead of cancelling"
+            )
+            return
+        }
+        await cancelInactiveDownloads(timeout: timeout)
+    }
+
+    /// Whether a tick that starts `sinceLastTick` after the previous one
+    /// shows that the process was not running in between.
+    ///
+    /// Ticks are `cadence` apart, half the inactivity timeout. A tick that
+    /// starts more than two cadences — a whole timeout — after the previous
+    /// one means the process stood still for at least a cadence: it was
+    /// suspended, or the device slept. Any suspension long enough to make a
+    /// transfer that was reporting bytes until then look stalled crosses
+    /// this bound. A sweep longer than a cadence crosses it too; forgiving
+    /// only the excess keeps that harmless.
+    static func inactivityTickFollowsSuspension(
+        sinceLastTick: Duration,
+        cadence: Duration
+    ) -> Bool {
+        sinceLastTick > cadence * 2
     }
 
     func cancelInactiveDownloads(timeout: Duration) async {

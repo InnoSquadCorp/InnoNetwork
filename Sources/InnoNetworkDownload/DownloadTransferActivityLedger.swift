@@ -129,6 +129,31 @@ final class DownloadTransferActivityLedger: Sendable {
         }
     }
 
+    /// Moves the last activity of every attempt that has not delivered its
+    /// outcome forward by `duration`, never past `now`, so that time no
+    /// longer counts as inactivity.
+    ///
+    /// The watchdog calls this for time the process was not running:
+    /// URLSession could not report activity then, so that time says nothing
+    /// about whether a transfer stalled. Inactivity observed before and after
+    /// it still adds up. The entries keep their write sequence: this is not a
+    /// URLSession write, and a later sweep still prunes the entries of
+    /// retired attempts.
+    func discountInactivity(by duration: Duration, upTo now: ContinuousClock.Instant) {
+        guard duration > .zero else { return }
+        state.withLock { state in
+            state.entries = state.entries.mapValues { entry in
+                guard !entry.hasDeliveredCompletion else { return entry }
+                var discounted = entry
+                discounted.lastActivity = max(
+                    entry.lastActivity,
+                    min(now, entry.lastActivity + duration)
+                )
+                return discounted
+            }
+        }
+    }
+
     /// Whether URLSession delivered the outcome of `taskIdentifier`.
     func hasDeliveredCompletion(taskIdentifier: Int) -> Bool {
         state.withLock { $0.entries[taskIdentifier]?.hasDeliveredCompletion == true }
