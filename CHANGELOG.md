@@ -226,6 +226,10 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   cancelled. The cancelled task listing came back empty and was recorded as
   the session's answer, so uploads from the previous launch stayed unrestored
   for the life of the manager.
+- Apply the encoder's date, data and number strategies to a value wrapped in
+  `AnyEncodable` and to a top-level query value. Both were encoded with the
+  value's own `encode(to:)`: a `Date` became seconds since 2001, `Data` a list
+  of bytes and `Decimal` its stored fields.
 
 ## [6.1.1] - 2026-10-07
 

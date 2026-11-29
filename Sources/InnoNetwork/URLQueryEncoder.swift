@@ -58,8 +58,10 @@ public struct URLQueryEncoder: Sendable {
 
     public func encode<T: Encodable>(_ value: T, rootKey: String? = nil) throws -> [URLQueryItem] {
         let box = QueryValueBox()
-        let encoder = _URLQueryValueEncoder(options: options, box: box)
-        try value.encode(to: encoder)
+        // Route the top-level value through the same path the containers use
+        // so `Date`, `Data`, `Decimal` and `URL` honour the encoder's
+        // strategies instead of their own `encode(to:)` representation.
+        try encodeQueryValue(value, in: box, codingPath: [], options: options)
         return try flattenRoot(try box.makeValue(), rootKey: rootKey)
     }
 
