@@ -243,17 +243,20 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
 
     package func transitionResumeState(
         id: String,
-        from expectedLifecycle: DownloadTaskPersistence.Record.Lifecycle?,
+        fromAny expectedLifecycles: [DownloadTaskPersistence.Record.Lifecycle?],
         to lifecycle: DownloadTaskPersistence.Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
         let didTransition = OSAllocatedUnfairLock(initialState: false)
         try await mutate {
+            // One compare-and-set over every accepted phase. A write per
+            // phase would let another writer move the record between two of
+            // them, so a phase this call accepts could still be refused.
             guard lifecycle != .committing,
                 let existing = $0.records[id],
                 existing.lifecycle != .terminal,
                 existing.lifecycle != .committing,
-                existing.lifecycle == expectedLifecycle
+                expectedLifecycles.contains(existing.lifecycle)
             else { return [] }
             $0.records[id] = DownloadTaskPersistence.Record(
                 id: existing.id,

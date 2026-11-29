@@ -256,6 +256,10 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   volume, the write was reported as failed although it was durable: a
   download whose file was already installed failed, and the next launch
   reported it completed. The compaction is now retried by a later write.
+- Pause a download whose resumed attempt is being recorded as active. The
+  pause looked for each phase it accepts in a separate write, so the resumed
+  attempt could be recorded between two of them; the pause then found none
+  and failed the download.
 - Leave a download that has not failed alone in `retry(_:)`. The call closed
   the running attempt's completion admission, so its finished file was
   refused and the task stayed `.downloading`.

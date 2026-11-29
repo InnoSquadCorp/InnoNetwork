@@ -287,31 +287,34 @@ package actor DownloadTaskPersistence {
         to lifecycle: Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
-        try await store.transitionResumeState(
+        try await transitionResumeState(
             id: id,
-            from: expectedLifecycle,
+            fromAny: [expectedLifecycle],
             to: lifecycle,
             resumeData: resumeData
         )
     }
 
+    /// Moves the record to `lifecycle` when its current phase is any of
+    /// `expectedLifecycles`.
+    ///
+    /// The store checks every candidate in one compare-and-set. Trying them
+    /// one write at a time would let another writer move the record between
+    /// two writes — a resumed attempt recorded as active while a pause was
+    /// looking for it, for example — and refuse every candidate even though
+    /// the record was always in one of them.
     package func transitionResumeState(
         id: String,
         fromAny expectedLifecycles: [Record.Lifecycle?],
         to lifecycle: Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
-        for expectedLifecycle in expectedLifecycles {
-            if try await store.transitionResumeState(
-                id: id,
-                from: expectedLifecycle,
-                to: lifecycle,
-                resumeData: resumeData
-            ) {
-                return true
-            }
-        }
-        return false
+        try await store.transitionResumeState(
+            id: id,
+            fromAny: expectedLifecycles,
+            to: lifecycle,
+            resumeData: resumeData
+        )
     }
 
     /// Makes a retry plan durable in place of an `.active` record or an

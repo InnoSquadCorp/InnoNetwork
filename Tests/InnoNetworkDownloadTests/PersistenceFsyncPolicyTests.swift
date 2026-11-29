@@ -75,7 +75,7 @@ private actor FailingUpsertDownloadTaskStore: DownloadTaskStore {
 
     func transitionResumeState(
         id: String,
-        from expectedLifecycle: DownloadTaskPersistence.Record.Lifecycle?,
+        fromAny expectedLifecycles: [DownloadTaskPersistence.Record.Lifecycle?],
         to lifecycle: DownloadTaskPersistence.Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool { false }

@@ -175,7 +175,7 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     func transitionResumeState(
         id: String,
-        from expectedLifecycle: DownloadTaskPersistence.Record.Lifecycle?,
+        fromAny expectedLifecycles: [DownloadTaskPersistence.Record.Lifecycle?],
         to lifecycle: DownloadTaskPersistence.Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
@@ -187,7 +187,7 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         if shouldFailUpsert {
             throw InMemoryDownloadTaskStoreError.upsertFailed(id)
         }
-        let finalizesResume = expectedLifecycle == .resuming && lifecycle == .active
+        let finalizesResume = expectedLifecycles == [.resuming] && lifecycle == .active
         if lifecycle == .pausing, let hook = beforePausingWrite {
             beforePausingWrite = nil
             await hook(id)
@@ -200,8 +200,14 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
             let record = records[id],
             record.lifecycle != .terminal,
             record.lifecycle != .committing,
-            record.lifecycle == expectedLifecycle
-        else { return false }
+            expectedLifecycles.contains(record.lifecycle)
+        else {
+            if lifecycle == .pausing, let hook = afterPausingRefused {
+                afterPausingRefused = nil
+                await hook(id)
+            }
+            return false
+        }
         records[id] = DownloadTaskPersistence.Record(
             id: id,
             url: record.url,
@@ -237,6 +243,15 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     func setAfterPausingWritten(_ hook: (@Sendable (String) async -> Void)?) {
         afterPausingWritten = hook
+    }
+
+    /// One-shot hook run when a write to `.pausing` finds none of the phases
+    /// it accepts, before the refusal returns. A test changes the phase in it
+    /// to reproduce a write that lands between two such checks.
+    private var afterPausingRefused: (@Sendable (String) async -> Void)?
+
+    func setAfterPausingRefused(_ hook: (@Sendable (String) async -> Void)?) {
+        afterPausingRefused = hook
     }
 
     /// One-shot hooks around the `.resuming` → `.active` write that records a

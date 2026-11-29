@@ -15,9 +15,11 @@ package protocol DownloadTaskStore: Actor {
         resumeData: Data?,
         lifecycle: DownloadTaskPersistence.Record.Lifecycle
     ) async throws
+    /// Moves the record to `lifecycle` when its current phase is any of
+    /// `expectedLifecycles`, as one compare-and-set.
     func transitionResumeState(
         id: String,
-        from expectedLifecycle: DownloadTaskPersistence.Record.Lifecycle?,
+        fromAny expectedLifecycles: [DownloadTaskPersistence.Record.Lifecycle?],
         to lifecycle: DownloadTaskPersistence.Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool
