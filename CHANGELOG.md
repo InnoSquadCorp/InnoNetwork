@@ -211,6 +211,12 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   and in `NetworkOperation`. The work could start first, and a cancellation
   that arrived in between reached it only later: the work ran its next
   callback and could return a value to a caller that had already cancelled.
+- Start the WebSocket receive loop when the connection opens, not when the
+  task resumes. A `receive()` pending during the handshake failed just before
+  the completion that carries the HTTP status, so a `401` or `403` was
+  classified as a transport failure and retried until the reconnect budget ran
+  out. A message the server sent right after the handshake could also be read
+  before the task was connected, and was dropped.
 
 ## [6.1.1] - 2026-10-07
 

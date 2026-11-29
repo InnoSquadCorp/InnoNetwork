@@ -343,6 +343,10 @@ extension WebSocketManagerShutdownTests {
         )
         harness.manager.handleConnected(taskIdentifier: identifier, protocolName: nil)
         try #require(await waitForWebSocketState(task) { $0 == .connected })
+        // The open's effects start the connection's receive loop. Wait until
+        // they have run, so that loop cannot be installed after the listener
+        // this test swaps in.
+        await harness.manager.waitForDelegateEventsProcessed()
 
         let callbackCount = OSAllocatedUnfairLock<Int>(initialState: 0)
         await harness.manager.setOnMessageHandler { [manager = harness.manager] callbackTask, _ in
@@ -725,6 +729,10 @@ extension WebSocketManagerShutdownTests {
         )
         harness.manager.handleConnected(taskIdentifier: identifier, protocolName: nil)
         try #require(await waitForWebSocketState(task) { $0 == .connected })
+        // The open's effects start the connection's receive loop. Wait until
+        // they have run, so that loop cannot be installed after the listener
+        // this test swaps in.
+        await harness.manager.waitForDelegateEventsProcessed()
 
         let workerGate = ShutdownDelegateGate()
         let workerID = UUID()

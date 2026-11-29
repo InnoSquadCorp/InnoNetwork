@@ -616,6 +616,13 @@ package actor WebSocketRuntimeRegistry {
         workers.messageListener[taskId] = WebSocketRuntimeWorker(id: workerID, task: listenerTask)
     }
 
+    /// Test seam: the task's current receive-loop worker, if one is
+    /// installed. Package-scoped: the repository's own tests await it to
+    /// learn whether, and when, a loop has finished reading.
+    package func messageListenerTaskForTesting(for taskId: String) -> Task<Void, Never>? {
+        workers.messageListener[taskId]?.task
+    }
+
     package func cancelMessageListenerTask(for taskId: String) async {
         guard let listenerTask = workers.messageListener.removeValue(forKey: taskId) else { return }
         listenerTask.task.cancel()

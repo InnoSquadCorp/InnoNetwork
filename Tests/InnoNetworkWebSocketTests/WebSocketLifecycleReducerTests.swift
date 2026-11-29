@@ -26,6 +26,7 @@ struct WebSocketLifecycleReducerTests {
             connected.effects == [
                 .cancelReconnect,
                 .startHeartbeat,
+                .startReceiveLoop,
                 .publishConnected(protocolName: "chat"),
             ])
     }

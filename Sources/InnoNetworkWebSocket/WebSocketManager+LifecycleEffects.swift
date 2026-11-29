@@ -103,6 +103,21 @@ extension WebSocketManager {
             await runtimeRegistry.removeTaskRuntime(taskId: task.id)
             return
         }
+        // The receive loop is deliberately not started here. A `receive()`
+        // pending during the handshake fails before the session completion
+        // that carries the HTTP status, which would turn a terminal 401/403
+        // into a retryable transport failure. The loop starts from the
+        // admitted `didOpen` transition instead (`.startReceiveLoop`).
+    }
+
+    /// Starts the single receive loop for the connection admitted by a
+    /// generation-checked `didOpen`. The caller holds this task's lifecycle
+    /// gate, so a receive result published by the loop serializes after the
+    /// `.connected` publication that follows this effect.
+    func startReceiveLoopIfCurrent(_ task: WebSocketTask, generation: Int) async {
+        guard let urlTask = await runtimeRegistry.urlTask(for: task.id),
+            await isCurrentConnectedRuntime(task, generation: generation, urlTask: urlTask)
+        else { return }
         await receiveLoop.start(
             task: task,
             urlTask: urlTask,
@@ -110,7 +125,7 @@ extension WebSocketManager {
                 await self?.publishReceiveEventIfCurrent(
                     event,
                     task: task,
-                    generation: prepared.generation,
+                    generation: generation,
                     urlTask: urlTask
                 )
             },
@@ -325,6 +340,8 @@ extension WebSocketManager {
                         )
                     }
                 )
+            case .startReceiveLoop:
+                await startReceiveLoopIfCurrent(task, generation: effectGeneration)
             case .cancelHeartbeat:
                 await runtimeRegistry.cancelHeartbeatTask(for: task.id)
             case .cancelReconnect:
