@@ -40,10 +40,10 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "playwright": "1.65.1",
     "typescript": "7.0.2",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "license": "MIT",
   "repository": {
