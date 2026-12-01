@@ -23,9 +23,10 @@ public struct DownloadTransferPack: Sendable {
     ///     to 24 hours.
     ///   - taskInactivityTimeout: Per-task watchdog that cancels a transfer
     ///     reporting no progress for this long; the task ends `.cancelled`.
-    ///     Time the app spends suspended does not count once it delays the
-    ///     watchdog's next check: a background session reports no progress
-    ///     to a suspended app. Values below 100
+    ///     The time by which a suspension of the app delays the watchdog's
+    ///     next check does not count, since a background session reports no
+    ///     progress to a suspended app; up to half the timeout of a
+    ///     suspension can still count. Values below 100
     ///     milliseconds are raised to that floor; `nil` disables the
     ///     watchdog.
     ///   - allowsCellularAccess: Whether transfers may use cellular
