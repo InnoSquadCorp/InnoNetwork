@@ -133,9 +133,9 @@ public struct DownloadConfiguration: Sendable {
     ///
     /// Time the process spends suspended, or the device asleep, does not
     /// count. A background session keeps transferring while the app is
-    /// suspended but reports no progress to it, so the watchdog's first check
-    /// after a suspension cancels nothing and counts at most half the timeout
-    /// of that gap.
+    /// suspended but reports no progress to it, so after a suspension longer
+    /// than half the timeout the watchdog's first check cancels nothing,
+    /// which gives the session time to report again.
     ///
     /// The init clamps non-`nil` values up to a 100-millisecond floor so
     /// `Duration.zero` (or pathologically small values) cannot turn the

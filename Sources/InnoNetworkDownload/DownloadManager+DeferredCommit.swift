@@ -88,7 +88,9 @@ extension DownloadManager {
     /// - Parameter endingTask: Whether the task ends with its journal, as a
     ///   cancellation of a failed task ends it: it leaves the manager and can
     ///   no longer be retried. A retry that found the journal unusable passes
-    ///   `false` and downloads the file again afterwards.
+    ///   `false` and downloads the file again afterwards. A cancellation that
+    ///   meets such a discard after the journal stopped guarding the task
+    ///   waits for it, then cancels the task before the retry can start.
     @discardableResult
     func discardDeferredCommit(
         _ task: DownloadTask,
@@ -96,7 +98,7 @@ extension DownloadManager {
     ) async -> DeferredCommitDiscardResult {
         // The commit's failure may still be publishing its events.
         await task.waitForFailureFinalization()
-        guard await task.claimDeferredCommitDiscard() else { return .notDeferred }
+        guard await task.claimDeferredCommitDiscard(endingTask: endingTask) else { return .notDeferred }
         let record = await persistence.record(forID: task.id)
         do {
             if let record {

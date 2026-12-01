@@ -135,11 +135,20 @@ struct DownloadDeferredCommitTests {
         )
         #expect(await fixture.task.state == .downloading)
 
-        // As during the commit after a transfer, the journal wins.
-        await fixture.harness.manager.cancel(fixture.task)
+        // As during the commit after a transfer, the journal wins, and the
+        // cancel returns without waiting for the commit. The writes resume
+        // whether it returned or not, so a cancel that waits fails here
+        // instead of waiting for the held write forever.
+        let cancelReturned = OSAllocatedUnfairLock(initialState: false)
+        let cancel = Task {
+            await fixture.harness.manager.cancel(fixture.task)
+            cancelReturned.withLock { $0 = true }
+        }
+        #expect(await waitForDeferredCommitCondition { cancelReturned.withLock { $0 } })
         #expect(await fixture.task.state == .downloading)
 
         await fixture.harness.store.resumeTerminalWrites()
+        await cancel.value
         await retry.value
         #expect(await fixture.task.state == .completed)
         #expect(try Data(contentsOf: fixture.destinationURL) == fixture.payload)
@@ -233,6 +242,45 @@ struct DownloadDeferredCommitTests {
         await fixture.harness.manager.shutdown()
     }
 
+    @Test("A cancel while a retry removes the record of an unusable journal still wins")
+    func cancelWhileRetryRemovesDiscardedRecordWins() async throws {
+        let fixture = try await DeferredCommitFixture(label: "cancel-during-discard-removal")
+        defer { fixture.cleanup() }
+        try await fixture.failCommit()
+        let key = try DownloadCompletionStager.stagingKey(forTaskID: fixture.task.id)
+        try FileManager.default.removeItem(at: fixture.harness.completionStager.artifactURLs(forKey: key).payloadURL)
+        try fixture.unblockDestination()
+        // Hold the retry's discard in its removal of the record. The journal
+        // no longer guards the task, so the cancel passes the completion
+        // admission and finds the discard still holding the task.
+        await fixture.harness.store.suspendSingleRemoves()
+        let retry = Task { await fixture.harness.manager.retry(fixture.task) }
+        #expect(
+            await waitForDeferredCommitCondition {
+                await fixture.harness.store.pendingSingleRemoveCount == 1
+            }
+        )
+        let cancel = Task { await fixture.harness.manager.cancel(fixture.task) }
+        // The cancel waits for the discard instead of giving up to it.
+        #expect(
+            await waitForDeferredCommitCondition {
+                await fixture.task.terminalPersistenceCleanupWaiterCount == 1
+            }
+        )
+
+        await fixture.harness.store.resumeSingleRemoves()
+        await retry.value
+        await cancel.value
+
+        #expect(await fixture.task.state.isTerminal)
+        #expect(await fixture.harness.manager.task(withId: fixture.task.id) == nil)
+        #expect(await fixture.harness.persistence.record(forID: fixture.task.id) == nil)
+        #expect(await fixture.harness.manager.runtimeTaskIdentifier(for: fixture.task) == nil)
+        let laterTransfers = fixture.harness.stubSession.createdTasks.dropFirst()
+        #expect(laterTransfers.allSatisfy { $0.cancelCount >= 1 })
+        await fixture.harness.manager.shutdown()
+    }
+
     @Test("A commit failure holds a retry until the failure is published")
     func commitFailureHoldsRetryUntilPublished() async {
         let task = DownloadTask(
@@ -253,6 +301,47 @@ struct DownloadDeferredCommitTests {
         await task.finishFailureFinalization()
         #expect(await task.beginCommitRetry() != nil)
         #expect(await task.state == .downloading)
+    }
+
+    @Test("A retry that waited for another retries the task only when it is still failed")
+    func waitingRetryJudgesTaskAgain() async {
+        let task = DownloadTask(
+            url: URL(string: "https://example.invalid/waiting.bin")!,
+            destinationURL: URL(fileURLWithPath: "/tmp/inno-waiting-\(UUID().uuidString).bin")
+        )
+        await task.restoreState(.failed)
+        #expect(await task.claimManualRetry())
+
+        // The first retry left the task failed, for example because its
+        // commit failed again: the waiting retry runs.
+        let retriesAgain = Task { await task.claimManualRetry() }
+        #expect(await waitForDeferredCommitCondition { await task.manualRetryWaiterCount == 1 })
+        await task.releaseManualRetry()
+        #expect(await retriesAgain.value)
+
+        // The first retry restarted the task: the waiting retry leaves it.
+        let leavesTask = Task { await task.claimManualRetry() }
+        #expect(await waitForDeferredCommitCondition { await task.manualRetryWaiterCount == 1 })
+        #expect(await task.beginManualRetry() != nil)
+        await task.releaseManualRetry()
+        #expect(await leavesTask.value == false)
+
+        // A task that is not failed is never waited for, even while a retry
+        // holds the claim: that retry may wait for the very state callback
+        // that asks for this retry. The claim is released either way, so a
+        // retry that waits fails here instead of waiting forever.
+        await task.restoreState(.failed)
+        #expect(await task.claimManualRetry())
+        #expect(await task.beginManualRetry() != nil)
+        let returned = OSAllocatedUnfairLock(initialState: false)
+        let fromCallback = Task {
+            let claimed = await task.claimManualRetry()
+            returned.withLock { $0 = true }
+            return claimed
+        }
+        #expect(await waitForDeferredCommitCondition { returned.withLock { $0 } })
+        await task.releaseManualRetry()
+        #expect(await fromCallback.value == false)
     }
 
     @Test("Retry completes a commit whose receipt reached the log although its write reported a failure")
@@ -310,6 +399,35 @@ struct DownloadDeferredCommitTests {
         await wiring.manager.shutdown()
     }
 
+    @Test("Retry writes a finished receipt again before it removes the journal")
+    func retryRewritesFinishedReceiptBeforeRemovingJournal() async throws {
+        let wiring = try await DeferredCommitDiskWiring(label: "rewritten-receipt")
+        defer { wiring.cleanup() }
+        try FileManager.default.createDirectory(at: wiring.destinationURL, withIntermediateDirectories: false)
+        try wiring.finishTransfer()
+        #expect(await waitForTaskState(wiring.task, timeout: 5.0) { $0 == .failed })
+        try FileManager.default.removeItem(at: wiring.destinationURL)
+        // The install succeeds and the receipt reaches the log, but its fsync
+        // fails, so nothing says the receipt survives a power loss.
+        wiring.fsyncFailure.arm()
+        await wiring.manager.retry(wiring.task)
+        #expect(await wiring.task.state == .failed)
+
+        // The retry writes the receipt again first. When that write fails too,
+        // the journal stays, as it does for the commit after a transfer.
+        wiring.fsyncFailure.arm()
+        await wiring.manager.retry(wiring.task)
+        #expect(await wiring.task.state == .failed)
+        #expect(try wiring.hasJournal())
+
+        await wiring.manager.retry(wiring.task)
+        #expect(await wiring.task.state == .completed)
+        #expect(try Data(contentsOf: wiring.destinationURL) == wiring.payload)
+        #expect(try wiring.hasJournal() == false)
+        #expect(try await wiring.makeReader().record(forID: wiring.task.id) == nil)
+        await wiring.manager.shutdown()
+    }
+
     @Test("Cancel of a failed commit ends the task when the copy next to the destination cannot be removed")
     func cancelEndsTaskWhenDestinationStageCannotBeRemoved() async throws {
         let fixture = try await DeferredCommitFixture(label: "cancel-stuck-stage")
@@ -347,6 +465,64 @@ struct DownloadDeferredCommitTests {
         try fixture.finishTransfer()
 
         #expect(await waitForTaskState(fixture.task, timeout: 2.0) { $0 == .completed })
+        #expect(try Data(contentsOf: fixture.destinationURL) == fixture.payload)
+        await fixture.harness.manager.shutdown()
+    }
+
+    @Test("A retry while another retry of the same task runs waits for it")
+    func retryDuringRetryWaitsForIt() async throws {
+        let fixture = try await DeferredCommitFixture(label: "retry-during-retry")
+        defer { fixture.cleanup() }
+        await fixture.harness.injectCompletion(
+            taskIdentifier: fixture.identifier,
+            location: nil,
+            error: SendableUnderlyingError(
+                domain: NSURLErrorDomain,
+                code: URLError.networkConnectionLost.rawValue,
+                message: "network lost"
+            )
+        )
+        #expect(await waitForTaskState(fixture.task, timeout: 5.0) { $0 == .failed })
+        // A stage in progress for the same task id holds the first retry in
+        // its destructive claim.
+        let gate = fixture.harness.completionAdmissionGate
+        gate.openAttempt(taskID: fixture.task.id, taskIdentifier: 9_999)
+        #expect(gate.beginStaging(taskID: fixture.task.id, taskIdentifier: 9_999))
+        let first = Task { await fixture.harness.manager.retry(fixture.task) }
+        #expect(
+            await waitForDeferredCommitCondition {
+                gate.destructiveWaiterCount(taskID: fixture.task.id) == 1
+            }
+        )
+
+        // The second retry waits for the first instead of claiming too. A
+        // claim of its own could land after the first retry opened its
+        // attempt and close it, so the file that attempt finishes would be
+        // refused.
+        let transferCount = fixture.harness.stubSession.createdTasks.count
+        let second = Task { await fixture.harness.manager.retry(fixture.task) }
+        #expect(
+            await waitForDeferredCommitCondition {
+                await fixture.task.manualRetryWaiterCount == 1
+            }
+        )
+        #expect(gate.destructiveWaiterCount(taskID: fixture.task.id) == 1)
+
+        gate.finishStaging(taskID: fixture.task.id, taskIdentifier: 9_999, journaled: false)
+        await first.value
+        await second.value
+        // The first retry restarted the task, so the second left it alone.
+        #expect(fixture.harness.stubSession.createdTasks.count == transferCount + 1)
+        let attemptIdentifier = try #require(
+            await waitForRuntimeTaskIdentifier(
+                manager: fixture.harness.manager,
+                task: fixture.task,
+                timeout: 5.0
+            )
+        )
+        #expect(attemptIdentifier != fixture.identifier)
+        try fixture.finishTransfer(identifier: attemptIdentifier)
+        #expect(await waitForTaskState(fixture.task, timeout: 5.0) { $0 == .completed })
         #expect(try Data(contentsOf: fixture.destinationURL) == fixture.payload)
         await fixture.harness.manager.shutdown()
     }
@@ -406,14 +582,17 @@ private struct DeferredCommitFixture {
 
     /// Reports the attempt finished through the production delegate, which
     /// journals the payload and queues the completion event.
-    func finishTransfer() throws {
+    ///
+    /// - Parameter attemptIdentifier: The attempt that finished; the first
+    ///   one when `nil`.
+    func finishTransfer(identifier attemptIdentifier: Int? = nil) throws {
         let bodyURL = rootURL.appendingPathComponent(
             "CFNetworkDownload-\(UUID().uuidString).tmp",
             isDirectory: false
         )
         try payload.write(to: bodyURL)
         let attempt = StubDownloadURLTask(
-            taskIdentifier: identifier,
+            taskIdentifier: attemptIdentifier ?? identifier,
             request: URLRequest(url: sourceURL)
         )
         attempt.taskDescription = task.id
@@ -464,6 +643,7 @@ private struct DeferredCommitDiskWiring {
     let task: DownloadTask
     let identifier: Int
     let payload: Data
+    let stager: DownloadCompletionStager
     let fsyncFailure = ArmedFsyncFailure()
 
     init(label: String) async throws {
@@ -531,6 +711,11 @@ private struct DeferredCommitDiskWiring {
         self.task = task
         self.identifier = identifier
         self.payload = Data("payload-of-\(label)".utf8)
+        self.stager = stager
+    }
+
+    func hasJournal() throws -> Bool {
+        try stager.hasArtifacts(forTaskID: task.id)
     }
 
     func finishTransfer() throws {
@@ -594,8 +779,11 @@ private func waitForDeferredCommitCondition(
     timeout: TimeInterval = 2.0,
     _ condition: @escaping @Sendable () async -> Bool
 ) async -> Bool {
-    let deadline = Date().addingTimeInterval(TestWaitBudget.upperBound(timeout))
-    while Date() < deadline {
+    // A monotonic deadline: a wall-clock change during the run cannot cut
+    // the wait short or stretch it.
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: .seconds(TestWaitBudget.upperBound(timeout)))
+    while clock.now < deadline {
         if await condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

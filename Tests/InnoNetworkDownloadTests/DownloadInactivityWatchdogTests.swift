@@ -570,6 +570,38 @@ struct DownloadInactivityWatchdogTests {
         await harness.manager.shutdown()
     }
 
+    @Test("A tick after a suspension shorter than a cadence counts only running time")
+    func shortSuspensionCountsOnlyRunningTime() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-short-suspension")
+        defer { fixture.cleanup() }
+        let harness = fixture.harness
+        let quiet = try await fixture.startDownload(name: "quiet")
+        let stalled = try await fixture.startDownload(name: "stalled")
+        let timeout = Duration.seconds(10)
+        let cadence = timeout / 2
+        let ledger = try #require(await harness.manager.transferActivityLedger)
+        // The tick comes 8 seconds after the previous one, short of the two
+        // cadences that mark a suspension: the process stood still for the 3
+        // seconds beyond the cadence. Without them, one attempt has been
+        // silent for 9 seconds of running time and the other for 11.
+        let now = ContinuousClock.now
+        ledger.recordActivity(taskIdentifier: quiet.identifier, at: now.advanced(by: .seconds(-12)))
+        ledger.recordActivity(taskIdentifier: stalled.identifier, at: now.advanced(by: .seconds(-14)))
+
+        await harness.manager.runInactivityWatchdogTick(
+            timeout: timeout,
+            cadence: cadence,
+            sinceLastTick: .seconds(8)
+        )
+
+        #expect(quiet.urlTask.cancelCount == 0)
+        #expect(await quiet.task.state == .downloading)
+        #expect(ledger.lastActivity(taskIdentifier: quiet.identifier) == now.advanced(by: .seconds(-9)))
+        #expect(await stalled.task.state == .cancelled)
+        #expect(stalled.urlTask.cancelCount >= 1)
+        await harness.manager.shutdown()
+    }
+
     // MARK: - Helpers
 
     private func waitForWatchdogCondition(

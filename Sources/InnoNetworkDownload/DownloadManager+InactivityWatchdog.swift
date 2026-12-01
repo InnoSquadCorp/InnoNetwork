@@ -69,19 +69,24 @@ extension DownloadManager {
     /// One watchdog tick. `sinceLastTick` is how long ago the previous tick
     /// started.
     ///
-    /// A tick that follows a suspension of the process cancels nothing. The
-    /// activity URLSession recorded before the suspension is stale: a
-    /// background session keeps transferring while the app is suspended, but
-    /// it reports no bytes to a process that is not running. Measuring from
-    /// that activity would cancel healthy downloads, so the tick forgives
-    /// every attempt the time beyond one cadence: at most one cadence of the
-    /// gap counts as inactivity. A transfer that reported bytes until the
-    /// suspension then has at least half the timeout to report again, and
-    /// one that is really stalled is cancelled by a later tick.
+    /// Ticks start a cadence apart, so the part of the gap beyond one cadence
+    /// is time the process was suspended, or that the previous sweep or the
+    /// sleep overran. A background session keeps transferring while the app
+    /// is suspended, but it reports no bytes to a process that is not
+    /// running, so measuring across a suspension would cancel healthy
+    /// downloads. Every tick therefore forgives each attempt that part of the
+    /// gap before it judges inactivity: only running time counts, however
+    /// short the suspension.
+    ///
+    /// A tick that follows a suspension long enough to cross
+    /// ``inactivityTickFollowsSuspension(sinceLastTick:cadence:)`` also
+    /// cancels nothing, so the session has time to report what it
+    /// transferred meanwhile; a transfer that stays silent is cancelled by a
+    /// later tick.
     ///
     /// Only the excess is forgiven, not the whole quiet time. A sweep that
-    /// takes longer than a cadence also widens the next gap, and restarting
-    /// every measurement there could erase a real stall on every other tick
+    /// takes longer than a cadence widens the next gap, and restarting every
+    /// measurement there could erase a real stall on every other tick
     /// forever; forgiving the excess still lets each tick add a cadence.
     func runInactivityWatchdogTick(
         timeout: Duration,
@@ -89,8 +94,8 @@ extension DownloadManager {
         sinceLastTick: Duration
     ) async {
         guard let activityLedger = transferActivityLedger else { return }
+        activityLedger.discountInactivity(by: sinceLastTick - cadence, upTo: ContinuousClock.now)
         guard !Self.inactivityTickFollowsSuspension(sinceLastTick: sinceLastTick, cadence: cadence) else {
-            activityLedger.discountInactivity(by: sinceLastTick - cadence, upTo: ContinuousClock.now)
             Self.logger.notice(
                 "Inactivity watchdog resumed \(String(describing: sinceLastTick), privacy: .public) after its previous tick; forgiving the time the process was not running instead of cancelling"
             )
@@ -100,15 +105,14 @@ extension DownloadManager {
     }
 
     /// Whether a tick that starts `sinceLastTick` after the previous one
-    /// shows that the process was not running in between.
+    /// follows a suspension long enough that the tick cancels nothing.
     ///
     /// Ticks are `cadence` apart, half the inactivity timeout. A tick that
     /// starts more than two cadences — a whole timeout — after the previous
     /// one means the process stood still for at least a cadence: it was
-    /// suspended, or the device slept. Any suspension long enough to make a
-    /// transfer that was reporting bytes until then look stalled crosses
-    /// this bound. A sweep longer than a cadence crosses it too; forgiving
-    /// only the excess keeps that harmless.
+    /// suspended, or the device slept. A sweep longer than a cadence crosses
+    /// this bound too; the tick then only delays a cancellation by one
+    /// cadence.
     static func inactivityTickFollowsSuspension(
         sinceLastTick: Duration,
         cadence: Duration

@@ -263,13 +263,18 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 - Keep the download inactivity watchdog from counting the time the app was
   suspended. A background session keeps transferring while the app is
   suspended but reports no progress to it, so the watchdog cancelled healthy
-  downloads as soon as the app ran again. The first check after a suspension
-  now cancels nothing and counts at most half the timeout of the gap, so a
-  transfer has time to report again and one that stays silent is still
-  cancelled.
+  downloads as soon as the app ran again. The watchdog now counts only the
+  time the process ran, and its first check after a suspension longer than
+  half the timeout cancels nothing, so a transfer has time to report again
+  and one that stays silent is still cancelled.
 - Leave a download that has not failed alone in `retry(_:)`. The call closed
   the running attempt's completion admission, so its finished file was
   refused and the task stayed `.downloading`.
+- Run one `retry(_:)` of a download at a time. A second retry of the same
+  failed download could close the completion admission of the attempt the
+  first one had just started, so its finished file was refused and the task
+  stayed `.downloading`. The second call now waits for the first and retries
+  only a task that is still failed.
 
 ## [6.1.1] - 2026-10-07
 

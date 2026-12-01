@@ -18,6 +18,8 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
     private var pendingUpsertWaiters: [CheckedContinuation<Void, Never>] = []
     private var suspendsTerminalWrites = false
     private var pendingTerminalWriteWaiters: [CheckedContinuation<Void, Never>] = []
+    private var suspendsSingleRemoves = false
+    private var pendingSingleRemoveWaiters: [CheckedContinuation<Void, Never>] = []
     /// Number of times the bulk `remove(ids:)` entry point has been invoked.
     /// Surface so tests can assert that `cancelAll` reaches persistence
     /// through the bulk path exactly once instead of looping `remove(id:)`.
@@ -75,6 +77,24 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     var pendingTerminalWriteCount: Int {
         pendingTerminalWriteWaiters.count
+    }
+
+    /// Holds every `remove(id:)` until ``resumeSingleRemoves()``.
+    func suspendSingleRemoves() {
+        suspendsSingleRemoves = true
+    }
+
+    func resumeSingleRemoves() {
+        suspendsSingleRemoves = false
+        let waiters = pendingSingleRemoveWaiters
+        pendingSingleRemoveWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    var pendingSingleRemoveCount: Int {
+        pendingSingleRemoveWaiters.count
     }
 
     func upsert(id: String, url: URL, destinationURL: URL, resumeData: Data?) async throws {
@@ -473,9 +493,13 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         if shouldFailUpsert {
             throw InMemoryDownloadTaskStoreError.upsertFailed(id)
         }
+        // As the append-log store does, a finished receipt that is already
+        // recorded is written again.
         guard let record = records[id],
-            record.lifecycle == .committing,
-            record.commitMetadata == metadata
+            record.commitMetadata == metadata,
+            record.lifecycle == .committing
+                || (outcome == .finished && record.lifecycle == .terminal
+                    && record.commitOutcome == .finished)
         else { return false }
         records[id] = DownloadTaskPersistence.Record(
             id: record.id,
@@ -545,6 +569,11 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     func remove(id: String) async throws {
         singleRemoveCallCount += 1
+        if suspendsSingleRemoves {
+            await withCheckedContinuation { continuation in
+                pendingSingleRemoveWaiters.append(continuation)
+            }
+        }
         if shouldFailRemove {
             throw InMemoryDownloadTaskStoreError.removeFailed(id)
         }

@@ -378,6 +378,14 @@ package actor DownloadTaskPersistence {
         try await store.beginCommit(id: id, metadata: metadata)
     }
 
+    /// Records the finished receipt of the commit whose `.committing` record
+    /// carries exactly `metadata`.
+    ///
+    /// A receipt that is already recorded is written again, so a retry of
+    /// the commit establishes its durability when the write that first
+    /// recorded it reported a failure.
+    ///
+    /// - Returns: Whether the record now holds that commit's finished receipt.
     package func finishCommit(
         id: String,
         metadata: CommitMetadata

@@ -484,8 +484,9 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
         let didFinish = OSAllocatedUnfairLock(initialState: false)
         try await mutate(durability: .crashCriticalCommit) { state in
             guard let existing = state.records[id],
-                existing.lifecycle == .committing,
-                existing.commitMetadata == metadata
+                existing.commitMetadata == metadata,
+                existing.lifecycle == .committing
+                    || Self.rewritesFinishedReceipt(existing, outcome: outcome)
             else { return [] }
 
             let terminal = DownloadTaskPersistence.Record(
@@ -518,6 +519,22 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
             ]
         }
         return didFinish.withLock { $0 }
+    }
+
+    /// Whether ending a commit with `outcome` writes the finished receipt
+    /// `existing` already holds again.
+    ///
+    /// A retry of the commit does this when the first write of the receipt
+    /// reached the log but reported a failure: that write established no
+    /// durability, and writing the same record again does, as a first write
+    /// would. Replaying both events yields the same record.
+    private static func rewritesFinishedReceipt(
+        _ existing: DownloadTaskPersistence.Record,
+        outcome: DownloadTaskPersistence.CommitOutcome?
+    ) -> Bool {
+        outcome == .finished
+            && existing.lifecycle == .terminal
+            && existing.commitOutcome == .finished
     }
 
     package func acknowledgeCommitOutcome(

@@ -58,7 +58,14 @@ private struct DownloadTaskTransitionClaims {
     var startPersistenceWaiters: [CheckedContinuation<Void, Never>] = []
     var terminalPersistenceCleanupClaimed = false
     var terminalPersistenceCleanupWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The cleanup claim belongs to the discard of a failed commit's journal
+    /// after which the task stays registered, so a retry can download the
+    /// file again.
+    var terminalPersistenceCleanupKeepsTask = false
     var manualRetryInvalidatedByCancellation = false
+    /// One `retry(_:)` of this task is running.
+    var manualRetryInProgress = false
+    var manualRetryWaiters: [CheckedContinuation<Void, Never>] = []
     var pendingCancellation = false
     var failureFinalizationInProgress = false
     var failureFinalizationWaiters: [CheckedContinuation<Void, Never>] = []
@@ -466,7 +473,11 @@ public actor DownloadTask: Identifiable {
     /// A discard or cleanup already in progress is waited for, then the task
     /// is judged again: the caller learns whether a failed commit still owns
     /// the task instead of losing its request to the one in progress.
-    func claimDeferredCommitDiscard() async -> Bool {
+    ///
+    /// - Parameter endingTask: Whether the task ends with the discard, as for
+    ///   a cancellation. A discard that keeps the task makes a cancellation
+    ///   that meets it wait and judge the task again.
+    func claimDeferredCommitDiscard(endingTask: Bool) async -> Bool {
         while transitionClaims.terminalPersistenceCleanupClaimed {
             await withCheckedContinuation { continuation in
                 transitionClaims.terminalPersistenceCleanupWaiters.append(continuation)
@@ -474,6 +485,7 @@ public actor DownloadTask: Identifiable {
         }
         guard lifecycle.hasDeferredCommit, lifecycle.state == .failed else { return false }
         transitionClaims.terminalPersistenceCleanupClaimed = true
+        transitionClaims.terminalPersistenceCleanupKeepsTask = !endingTask
         return true
     }
 
@@ -528,7 +540,18 @@ public actor DownloadTask: Identifiable {
         while true {
             let result = transitionToTerminal(.cancelled, error: .cancelled)
             if result == .transitioned || result == .alreadyTerminal {
-                guard !transitionClaims.terminalPersistenceCleanupClaimed else { return .busy }
+                if transitionClaims.terminalPersistenceCleanupClaimed {
+                    // A cleanup that ends the task does this cancellation's
+                    // work too. The discard of a failed commit's journal
+                    // before a retry downloads the file again does not: wait
+                    // for it and judge the task again, so this cancellation
+                    // is applied instead of lost to that retry.
+                    guard transitionClaims.terminalPersistenceCleanupKeepsTask else { return .busy }
+                    await withCheckedContinuation { continuation in
+                        transitionClaims.terminalPersistenceCleanupWaiters.append(continuation)
+                    }
+                    continue
+                }
                 transitionClaims.terminalPersistenceCleanupClaimed = true
                 if result == .alreadyTerminal, lifecycle.state == .failed {
                     transitionClaims.manualRetryInvalidatedByCancellation = true
@@ -568,6 +591,7 @@ public actor DownloadTask: Identifiable {
     func releaseTerminalPersistenceCleanupClaim() {
         guard transitionClaims.terminalPersistenceCleanupClaimed else { return }
         transitionClaims.terminalPersistenceCleanupClaimed = false
+        transitionClaims.terminalPersistenceCleanupKeepsTask = false
         let waiters = transitionClaims.terminalPersistenceCleanupWaiters
         transitionClaims.terminalPersistenceCleanupWaiters.removeAll(keepingCapacity: false)
         for waiter in waiters {
@@ -722,6 +746,44 @@ public actor DownloadTask: Identifiable {
         for waiter in failureWaiters {
             waiter.resume()
         }
+    }
+
+    /// Claims the retry of this failed task for one `retry(_:)` call until
+    /// ``releaseManualRetry()``.
+    ///
+    /// A retry that meets another one waits for it, then judges the task
+    /// again: claiming while the other runs could close the attempt that
+    /// retry opens, and returning at once could lose a retry asked for as
+    /// soon as the other one failed again. A task that is not failed is
+    /// never waited for: the running retry may be delivering a state
+    /// callback of the task it restarted and wait for it to return, and a
+    /// retry from that callback must not wait for the retry delivering it.
+    ///
+    /// - Returns: Whether the task is failed and this caller retries it.
+    func claimManualRetry() async -> Bool {
+        while lifecycle.state == .failed, transitionClaims.manualRetryInProgress {
+            await withCheckedContinuation { continuation in
+                transitionClaims.manualRetryWaiters.append(continuation)
+            }
+        }
+        guard lifecycle.state == .failed else { return false }
+        transitionClaims.manualRetryInProgress = true
+        return true
+    }
+
+    func releaseManualRetry() {
+        guard transitionClaims.manualRetryInProgress else { return }
+        transitionClaims.manualRetryInProgress = false
+        let waiters = transitionClaims.manualRetryWaiters
+        transitionClaims.manualRetryWaiters.removeAll(keepingCapacity: false)
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    /// Visible for tests: how many retries wait for a retry in progress.
+    var manualRetryWaiterCount: Int {
+        transitionClaims.manualRetryWaiters.count
     }
 
     func beginManualRetry() async -> DownloadTaskLifecycleSnapshot? {

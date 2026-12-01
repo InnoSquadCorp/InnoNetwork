@@ -42,6 +42,13 @@ package protocol DownloadTaskStore: Actor {
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata
     ) async throws -> Bool
+    /// Ends a `.committing` record whose metadata is exactly `metadata` with
+    /// its finished receipt: a terminal record that keeps the metadata and
+    /// records ``DownloadTaskPersistence/CommitOutcome/finished``.
+    ///
+    /// A record that already holds that receipt has it written again, and
+    /// the call succeeds. A retry of the commit relies on this when the first
+    /// write of the receipt reached the store but reported a failure.
     func finishCommit(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata

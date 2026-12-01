@@ -406,7 +406,8 @@ package struct DownloadTransferCoordinator {
                     // still matches it. The write that recorded the receipt
                     // reached the log but reported a failure, and this is a
                     // retry of the commit. Complete it as a launch would,
-                    // without installing the file again.
+                    // without installing the file again, once the receipt
+                    // is written again below.
                     hasFinishedReceipt = true
                 } else {
                     await task.releaseTerminalTransitionClaim()
@@ -427,15 +428,18 @@ package struct DownloadTransferCoordinator {
                     to: task.destinationURL,
                     stagingKey: metadata.stagingKey
                 )
-
-                guard
-                    try await persistence.finishCommit(
-                        id: task.id,
-                        metadata: metadata
-                    )
-                else {
-                    throw DownloadCommitJournalError.failedToFinish(task.id)
-                }
+            }
+            // A receipt found by a retry is written again: the write that
+            // recorded it reported a failure, so nothing says it survives a
+            // power loss, and the journal below is removed only once a write
+            // of the receipt succeeded.
+            guard
+                try await persistence.finishCommit(
+                    id: task.id,
+                    metadata: metadata
+                )
+            else {
+                throw DownloadCommitJournalError.failedToFinish(task.id)
             }
         } catch {
             await markCommitDeferredFailure(

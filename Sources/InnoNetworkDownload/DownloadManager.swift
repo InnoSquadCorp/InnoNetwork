@@ -418,7 +418,8 @@ public actor DownloadManager {
     /// its record — is it discarded and the file downloaded again.
     ///
     /// Tasks that did not fail, and failed tasks that were cancelled, are
-    /// left as they are.
+    /// left as they are. A retry while another retry of the same task runs
+    /// waits for it first.
     public func retry(_ task: DownloadTask) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
@@ -426,10 +427,18 @@ public actor DownloadManager {
         guard await runtimeRegistry.owns(task) else { return }
         await waitForRestoreFailureDrain(taskID: task.id)
         await task.waitForFailureFinalization()
-        // Only a failed task is retried. The claim below closes completion
-        // admission, so claiming for a running attempt, or for one a
-        // concurrent retry just started, would refuse its finished file.
-        guard await task.state == .failed else { return }
+        // Only a failed task is retried, by one retry at a time. The
+        // destructive claim closes completion admission for every attempt of
+        // the task, so a claim for a running attempt, or for the attempt a
+        // concurrent retry just opened, would refuse its finished file.
+        // A retry that meets another waits for it and judges the task again.
+        guard await task.claimManualRetry() else { return }
+        await retryClaimedTask(task)
+        await task.releaseManualRetry()
+    }
+
+    /// The rest of ``retry(_:)`` once the task's retry is claimed.
+    private func retryClaimedTask(_ task: DownloadTask) async {
         if !(await claimDestructiveLifecycle(taskID: task.id)) {
             // A completion journal owns the task. The journal of a failed
             // commit is installed again; one that can never be installed is
