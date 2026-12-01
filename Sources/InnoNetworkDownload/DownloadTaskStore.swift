@@ -60,9 +60,10 @@ package protocol DownloadTaskStore: Actor {
     /// Ends a `.committing` record whose metadata is exactly `metadata` with
     /// a terminal record that keeps the metadata and has no commit outcome.
     ///
-    /// The finished receipt of the same commit is discarded the same way: a
-    /// cancellation relies on this when the receipt reached the store but
-    /// its write reported a failure.
+    /// The finished receipt of the same commit is discarded the same way, and
+    /// a terminal record without an outcome is written again. A cancellation
+    /// relies on this when the receipt or an earlier tombstone reached the
+    /// store but its write reported a failure.
     func discardCommit(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata?

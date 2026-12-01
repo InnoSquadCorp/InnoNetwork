@@ -409,7 +409,8 @@ package actor DownloadTaskPersistence {
     /// nothing, where an abandoned commit would be reported as failed. A
     /// finished receipt of the same commit, whose write reported a failure,
     /// becomes the same tombstone, so restoration no longer reports the
-    /// cancelled task completed.
+    /// cancelled task completed, and a tombstone already recorded is written
+    /// again, since its first write may have reported a failure.
     ///
     /// - Returns: Whether the record was still that commit's and was ended.
     package func discardCommit(

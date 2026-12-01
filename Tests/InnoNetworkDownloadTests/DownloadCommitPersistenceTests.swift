@@ -528,7 +528,14 @@ struct DownloadCommitPersistenceTests {
         #expect(tombstone.lifecycle == .terminal)
         #expect(tombstone.commitMetadata == metadata)
         #expect(tombstone.commitOutcome == nil)
-        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata) == false)
+        // Writing the tombstone again succeeds and leaves it as it was, so a
+        // discard whose first write reported a failure can make it durable.
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: otherMetadata) == false)
+        let rewritten = try #require(await persistence.record(forID: fixture.id))
+        #expect(rewritten.lifecycle == .terminal)
+        #expect(rewritten.commitMetadata == metadata)
+        #expect(rewritten.commitOutcome == nil)
         #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata) == false)
         try await persistence.remove(id: fixture.id)
         #expect(await persistence.record(forID: fixture.id) == nil)

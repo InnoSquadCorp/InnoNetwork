@@ -476,6 +476,44 @@ struct DownloadDeferredCommitTests {
         await wiring.manager.shutdown()
     }
 
+    @Test("Cancel writes a discard tombstone again before it removes the journal")
+    func cancelRewritesTombstoneBeforeRemovingJournal() async throws {
+        let wiring = try await DeferredCommitDiskWiring(label: "cancel-rewritten-tombstone")
+        defer { wiring.cleanup() }
+        try FileManager.default.createDirectory(at: wiring.destinationURL, withIntermediateDirectories: false)
+        try wiring.finishTransfer()
+        #expect(await waitForTaskState(wiring.task, timeout: 5.0) { $0 == .failed })
+        // The tombstone reaches the log, but its fsync fails, so the cancel
+        // keeps the journal and the task.
+        wiring.fsyncFailure.arm()
+        await wiring.manager.cancel(wiring.task)
+        #expect(await wiring.manager.task(withId: wiring.task.id) != nil)
+        #expect(try wiring.hasJournal())
+
+        // Another write makes the store read the tombstone back.
+        try await wiring.persistence.upsert(
+            id: "unrelated",
+            url: try #require(URL(string: "https://example.invalid/unrelated.bin")),
+            destinationURL: wiring.rootURL.appendingPathComponent("unrelated.bin")
+        )
+        let tombstone = await wiring.persistence.record(forID: wiring.task.id)
+        #expect(tombstone?.lifecycle == .terminal)
+        #expect(tombstone?.commitOutcome == nil)
+
+        // Nothing says the tombstone survives a power loss, so the next cancel
+        // writes it again first, and keeps the journal when that write fails.
+        wiring.fsyncFailure.arm()
+        await wiring.manager.cancel(wiring.task)
+        #expect(await wiring.manager.task(withId: wiring.task.id) != nil)
+        #expect(try wiring.hasJournal())
+
+        await wiring.manager.cancel(wiring.task)
+        #expect(await wiring.manager.task(withId: wiring.task.id) == nil)
+        #expect(try wiring.hasJournal() == false)
+        #expect(try await wiring.makeReader().record(forID: wiring.task.id) == nil)
+        await wiring.manager.shutdown()
+    }
+
     @Test("Cancel of a failed commit ends the task when the copy next to the destination cannot be removed")
     func cancelEndsTaskWhenDestinationStageCannotBeRemoved() async throws {
         let fixture = try await DeferredCommitFixture(label: "cancel-stuck-stage")

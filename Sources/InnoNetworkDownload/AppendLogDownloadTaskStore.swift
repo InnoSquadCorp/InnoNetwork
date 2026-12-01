@@ -486,7 +486,7 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
             guard let existing = state.records[id],
                 existing.commitMetadata == metadata,
                 existing.lifecycle == .committing
-                    || Self.endsFinishedReceipt(existing, outcome: outcome)
+                    || Self.endsRecordedCommit(existing, outcome: outcome)
             else { return [] }
 
             let terminal = DownloadTaskPersistence.Record(
@@ -521,23 +521,30 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
         return didFinish.withLock { $0 }
     }
 
-    /// Whether ending a commit with `outcome` applies to the finished receipt
-    /// `existing` already holds.
+    /// Whether ending a commit with `outcome` applies to the ended commit
+    /// `existing` already records: its finished receipt, or the tombstone of
+    /// its discard.
     ///
-    /// The receipt reached the log although its write reported a failure, so
-    /// the task failed with its journal kept. A retry of the commit writes
-    /// the receipt again (`.finished`): the failed write established no
-    /// durability, and the same record written again does, and replays to
-    /// the same record. A cancellation discards it (no outcome), so a launch
-    /// removes the task instead of reporting it completed. An abandoned
-    /// outcome never replaces a receipt.
-    private static func endsFinishedReceipt(
+    /// Such a record may have reached the log although its write reported a
+    /// failure, which established no durability. A retry of the commit
+    /// writes the receipt again (`.finished`). A cancellation discards the
+    /// receipt or writes the tombstone again (no outcome), so a launch
+    /// removes the task instead of reporting it completed or failed. The same
+    /// record written again is as durable as a first write, and both events
+    /// replay to the same record. An abandoned outcome replaces neither.
+    private static func endsRecordedCommit(
         _ existing: DownloadTaskPersistence.Record,
         outcome: DownloadTaskPersistence.CommitOutcome?
     ) -> Bool {
-        existing.lifecycle == .terminal
-            && existing.commitOutcome == .finished
-            && (outcome == .finished || outcome == nil)
+        guard existing.lifecycle == .terminal else { return false }
+        switch outcome {
+        case .finished:
+            return existing.commitOutcome == .finished
+        case nil:
+            return existing.commitOutcome == .finished || existing.commitOutcome == nil
+        case .abandoned:
+            return false
+        }
     }
 
     package func acknowledgeCommitOutcome(

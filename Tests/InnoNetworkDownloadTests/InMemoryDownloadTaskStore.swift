@@ -493,13 +493,15 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         if shouldFailUpsert {
             throw InMemoryDownloadTaskStoreError.upsertFailed(id)
         }
-        // As the append-log store does, a finished receipt that is already
-        // recorded is written again, or discarded.
+        // As the append-log store does, a recorded finished receipt is
+        // written again or discarded, and a discard tombstone written again.
         guard let record = records[id],
             record.commitMetadata == metadata,
             record.lifecycle == .committing
-                || (outcome != .abandoned && record.lifecycle == .terminal
-                    && record.commitOutcome == .finished)
+                || (record.lifecycle == .terminal
+                    && (outcome == .finished
+                        ? record.commitOutcome == .finished
+                        : outcome == nil && record.commitOutcome != .abandoned))
         else { return false }
         records[id] = DownloadTaskPersistence.Record(
             id: record.id,

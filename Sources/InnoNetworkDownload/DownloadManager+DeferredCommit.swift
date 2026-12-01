@@ -75,7 +75,9 @@ extension DownloadManager {
     /// The durable decision comes first: the `.committing` record, or the
     /// finished receipt the commit wrote although that write reported a
     /// failure, becomes the tombstone of a discarded commit, and a record of
-    /// a commit that never began becomes an ordinary terminal tombstone. From
+    /// a commit that never began becomes an ordinary terminal tombstone. The
+    /// tombstone is written with the commit's durability even when an earlier
+    /// discard left it, since that write may have reported a failure. From
     /// then on a launch removes the journal, the residue next to the
     /// destination, and the record without reporting anything, which is what
     /// the rest of this method does now. A failure after that point keeps
@@ -103,7 +105,7 @@ extension DownloadManager {
         guard await task.claimDeferredCommitDiscard(endingTask: endingTask) else { return .notDeferred }
         var record = await persistence.record(forID: task.id)
         do {
-            if let live = record, !Self.belongsToCommit(live.lifecycle) {
+            if let live = record, Self.isLive(live.lifecycle) {
                 try await persistence.markTerminal(task: task)
                 // The record read above can predate the commit's begin or
                 // receipt when that write reached the log but reported a
@@ -111,7 +113,10 @@ extension DownloadManager {
                 // reads the files again, so the record is read once more.
                 record = await persistence.record(forID: task.id)
             }
-            if let current = record, Self.holdsCommit(current) {
+            // Every tombstone is written durably before the journal goes,
+            // including one an earlier discard wrote although that write
+            // reported a failure.
+            if let current = record, Self.endsAsDiscardedCommit(current) {
                 guard
                     try await persistence.discardCommit(
                         id: task.id,
@@ -191,21 +196,26 @@ extension DownloadManager {
         return .discarded
     }
 
-    /// Whether `lifecycle` is a commit's: one in progress, or ended.
-    private static func belongsToCommit(
+    /// Whether `lifecycle` belongs to a task whose commit neither began nor
+    /// ended.
+    private static func isLive(
         _ lifecycle: DownloadTaskPersistence.Record.Lifecycle?
     ) -> Bool {
         switch lifecycle {
-        case .committing, .terminal: true
-        case nil, .active, .pausing, .paused, .resuming, .retryPending: false
+        case .committing, .terminal: false
+        case nil, .active, .pausing, .paused, .resuming, .retryPending: true
         }
     }
 
-    /// Whether `record` is the commit whose journal is discarded: its
-    /// `.committing` record, or the finished receipt it wrote.
-    private static func holdsCommit(_ record: DownloadTaskPersistence.Record) -> Bool {
-        record.lifecycle == .committing
-            || (record.lifecycle == .terminal && record.commitOutcome == .finished)
+    /// Whether the discard writes `record` as the tombstone of a discarded
+    /// commit before the journal goes: the `.committing` record, the finished
+    /// receipt the commit wrote, or a tombstone already there.
+    private static func endsAsDiscardedCommit(_ record: DownloadTaskPersistence.Record) -> Bool {
+        switch record.lifecycle {
+        case .committing: true
+        case .terminal: record.commitOutcome != .abandoned
+        case nil, .active, .pausing, .paused, .resuming, .retryPending: false
+        }
     }
 
     /// Judges the journal of a failed commit the way launch reconciliation
