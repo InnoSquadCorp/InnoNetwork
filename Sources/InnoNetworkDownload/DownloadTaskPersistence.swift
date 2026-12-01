@@ -406,7 +406,10 @@ package actor DownloadTaskPersistence {
     /// The terminal record keeps the metadata and records no outcome. It is
     /// the tombstone a cancellation leaves: restoration removes it together
     /// with the residue under the metadata's staging key and reports
-    /// nothing, where an abandoned commit would be reported as failed.
+    /// nothing, where an abandoned commit would be reported as failed. A
+    /// finished receipt of the same commit, whose write reported a failure,
+    /// becomes the same tombstone, so restoration no longer reports the
+    /// cancelled task completed.
     ///
     /// - Returns: Whether the record was still that commit's and was ended.
     package func discardCommit(

@@ -75,8 +75,13 @@ extension DownloadManager {
     /// is suspended, but it reports no bytes to a process that is not
     /// running, so measuring across a suspension would cancel healthy
     /// downloads. Every tick therefore forgives each attempt that part of the
-    /// gap before it judges inactivity: only running time counts, however
-    /// short the suspension.
+    /// gap before it judges inactivity, however short the suspension.
+    ///
+    /// A suspension that ends before the tick is due delays nothing and
+    /// leaves no trace: no clock stops while a process is suspended on an
+    /// awake device, so the watchdog cannot tell it from running time, and up
+    /// to one cadence of it still counts. Waking more often would narrow that
+    /// window at the cost of the wake-ups.
     ///
     /// A tick that follows a suspension long enough to cross
     /// ``inactivityTickFollowsSuspension(sinceLastTick:cadence:)`` also

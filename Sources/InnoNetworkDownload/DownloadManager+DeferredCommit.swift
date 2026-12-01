@@ -72,13 +72,15 @@ extension DownloadManager {
 
     /// Discards the completion journal of a task whose commit failed.
     ///
-    /// The durable decision comes first: the `.committing` record becomes the
-    /// tombstone of a discarded commit, and a record of a commit that never
-    /// began becomes an ordinary terminal tombstone. From then on a launch
-    /// removes the journal, the residue next to the destination, and the
-    /// record without reporting anything, which is what the rest of this
-    /// method does now. A failure after that point keeps the tombstone, so
-    /// another cancellation or the next launch finishes the removal.
+    /// The durable decision comes first: the `.committing` record, or the
+    /// finished receipt the commit wrote although that write reported a
+    /// failure, becomes the tombstone of a discarded commit, and a record of
+    /// a commit that never began becomes an ordinary terminal tombstone. From
+    /// then on a launch removes the journal, the residue next to the
+    /// destination, and the record without reporting anything, which is what
+    /// the rest of this method does now. A failure after that point keeps
+    /// the tombstone, so another cancellation or the next launch finishes the
+    /// removal. A file the commit already installed stays at the destination.
     ///
     /// A discard already in progress, for example a retry's discard of an
     /// unusable journal, is waited for first. A cancellation that then finds
@@ -99,26 +101,27 @@ extension DownloadManager {
         // The commit's failure may still be publishing its events.
         await task.waitForFailureFinalization()
         guard await task.claimDeferredCommitDiscard(endingTask: endingTask) else { return .notDeferred }
-        let record = await persistence.record(forID: task.id)
+        var record = await persistence.record(forID: task.id)
         do {
-            if let record {
-                switch record.lifecycle {
-                case .committing:
-                    guard
-                        try await persistence.discardCommit(
-                            id: task.id,
-                            metadata: record.commitMetadata
-                        )
-                    else {
-                        // Another path ended the commit since the read; it
-                        // owns the record and the journal now.
-                        await task.releaseTerminalPersistenceCleanupClaim()
-                        return .kept
-                    }
-                case .terminal:
-                    break
-                case nil, .active, .pausing, .paused, .resuming, .retryPending:
-                    try await persistence.markTerminal(task: task)
+            if let live = record, !Self.belongsToCommit(live.lifecycle) {
+                try await persistence.markTerminal(task: task)
+                // The record read above can predate the commit's begin or
+                // receipt when that write reached the log but reported a
+                // failure. markTerminal leaves both alone, and its write
+                // reads the files again, so the record is read once more.
+                record = await persistence.record(forID: task.id)
+            }
+            if let current = record, Self.holdsCommit(current) {
+                guard
+                    try await persistence.discardCommit(
+                        id: task.id,
+                        metadata: current.commitMetadata
+                    )
+                else {
+                    // Another path ended the commit since the read; it
+                    // owns the record and the journal now.
+                    await task.releaseTerminalPersistenceCleanupClaim()
+                    return .kept
                 }
             }
         } catch {
@@ -186,6 +189,23 @@ extension DownloadManager {
         }
         await task.releaseTerminalPersistenceCleanupClaim()
         return .discarded
+    }
+
+    /// Whether `lifecycle` is a commit's: one in progress, or ended.
+    private static func belongsToCommit(
+        _ lifecycle: DownloadTaskPersistence.Record.Lifecycle?
+    ) -> Bool {
+        switch lifecycle {
+        case .committing, .terminal: true
+        case nil, .active, .pausing, .paused, .resuming, .retryPending: false
+        }
+    }
+
+    /// Whether `record` is the commit whose journal is discarded: its
+    /// `.committing` record, or the finished receipt it wrote.
+    private static func holdsCommit(_ record: DownloadTaskPersistence.Record) -> Bool {
+        record.lifecycle == .committing
+            || (record.lifecycle == .terminal && record.commitOutcome == .finished)
     }
 
     /// Judges the journal of a failed commit the way launch reconciliation

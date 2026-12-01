@@ -428,6 +428,54 @@ struct DownloadDeferredCommitTests {
         await wiring.manager.shutdown()
     }
 
+    @Test("Cancel ends a commit whose begin reached the log although its write reported a failure")
+    func cancelEndsCommitWhoseBeginWriteFailed() async throws {
+        let wiring = try await DeferredCommitDiskWiring(label: "cancel-failed-begin")
+        defer { wiring.cleanup() }
+        // The begin of the commit reaches the log, then its fsync fails, so
+        // the commit fails while the store still remembers an active record.
+        wiring.fsyncFailure.arm()
+        try wiring.finishTransfer()
+        #expect(await waitForTaskState(wiring.task, timeout: 5.0) { $0 == .failed })
+        #expect(await wiring.persistence.record(forID: wiring.task.id)?.lifecycle != .committing)
+
+        await wiring.manager.cancel(wiring.task)
+
+        // No `.committing` record outlives its journal, so a launch has no
+        // abandoned commit to report as failed.
+        #expect(await wiring.manager.task(withId: wiring.task.id) == nil)
+        #expect(try wiring.hasJournal() == false)
+        #expect(try await wiring.makeReader().record(forID: wiring.task.id) == nil)
+        await wiring.manager.shutdown()
+    }
+
+    @Test("Cancel discards a finished receipt whose write reported a failure")
+    func cancelDiscardsFinishedReceiptWhoseWriteFailed() async throws {
+        let wiring = try await DeferredCommitDiskWiring(label: "cancel-failed-receipt")
+        defer { wiring.cleanup() }
+        try FileManager.default.createDirectory(at: wiring.destinationURL, withIntermediateDirectories: false)
+        try wiring.finishTransfer()
+        #expect(await waitForTaskState(wiring.task, timeout: 5.0) { $0 == .failed })
+        try FileManager.default.removeItem(at: wiring.destinationURL)
+        // The install succeeds and the receipt reaches the log, but its fsync
+        // fails, so the task fails with its journal kept.
+        wiring.fsyncFailure.arm()
+        await wiring.manager.retry(wiring.task)
+        #expect(await wiring.task.state == .failed)
+
+        await wiring.manager.cancel(wiring.task)
+
+        // The receipt becomes a discarded commit's tombstone before the
+        // journal goes, so a launch at any point never reports the task
+        // completed; here the tombstone is gone too.
+        #expect(await wiring.manager.task(withId: wiring.task.id) == nil)
+        #expect(try wiring.hasJournal() == false)
+        #expect(try await wiring.makeReader().record(forID: wiring.task.id) == nil)
+        // The file the commit installed stays at the destination.
+        #expect(try Data(contentsOf: wiring.destinationURL) == wiring.payload)
+        await wiring.manager.shutdown()
+    }
+
     @Test("Cancel of a failed commit ends the task when the copy next to the destination cannot be removed")
     func cancelEndsTaskWhenDestinationStageCannotBeRemoved() async throws {
         let fixture = try await DeferredCommitFixture(label: "cancel-stuck-stage")

@@ -486,7 +486,7 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
             guard let existing = state.records[id],
                 existing.commitMetadata == metadata,
                 existing.lifecycle == .committing
-                    || Self.rewritesFinishedReceipt(existing, outcome: outcome)
+                    || Self.endsFinishedReceipt(existing, outcome: outcome)
             else { return [] }
 
             let terminal = DownloadTaskPersistence.Record(
@@ -521,20 +521,23 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
         return didFinish.withLock { $0 }
     }
 
-    /// Whether ending a commit with `outcome` writes the finished receipt
-    /// `existing` already holds again.
+    /// Whether ending a commit with `outcome` applies to the finished receipt
+    /// `existing` already holds.
     ///
-    /// A retry of the commit does this when the first write of the receipt
-    /// reached the log but reported a failure: that write established no
-    /// durability, and writing the same record again does, as a first write
-    /// would. Replaying both events yields the same record.
-    private static func rewritesFinishedReceipt(
+    /// The receipt reached the log although its write reported a failure, so
+    /// the task failed with its journal kept. A retry of the commit writes
+    /// the receipt again (`.finished`): the failed write established no
+    /// durability, and the same record written again does, and replays to
+    /// the same record. A cancellation discards it (no outcome), so a launch
+    /// removes the task instead of reporting it completed. An abandoned
+    /// outcome never replaces a receipt.
+    private static func endsFinishedReceipt(
         _ existing: DownloadTaskPersistence.Record,
         outcome: DownloadTaskPersistence.CommitOutcome?
     ) -> Bool {
-        outcome == .finished
-            && existing.lifecycle == .terminal
+        existing.lifecycle == .terminal
             && existing.commitOutcome == .finished
+            && (outcome == .finished || outcome == nil)
     }
 
     package func acknowledgeCommitOutcome(

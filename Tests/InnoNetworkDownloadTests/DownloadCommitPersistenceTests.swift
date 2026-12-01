@@ -449,6 +449,47 @@ struct DownloadCommitPersistenceTests {
         #expect(await reader.record(forID: fixture.id) == nil)
     }
 
+    @Test("discardCommit discards the finished receipt of the same commit")
+    func discardCommitDiscardsFinishedReceipt() async throws {
+        let fixture = makeDiskFixture(label: "discard-receipt")
+        defer { try? FileManager.default.removeItem(at: fixture.baseDirectory) }
+        let persistence = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        try await persistence.upsert(
+            id: fixture.id,
+            url: fixture.url,
+            destinationURL: fixture.destinationURL
+        )
+        let metadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard-receipt"
+        )
+        let otherMetadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard-receipt-other"
+        )
+        #expect(try await persistence.beginCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata))
+
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: otherMetadata) == false)
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata))
+
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        let tombstone = try #require(await reader.record(forID: fixture.id))
+        #expect(tombstone.lifecycle == .terminal)
+        #expect(tombstone.commitMetadata == metadata)
+        #expect(tombstone.commitOutcome == nil)
+        // A discarded commit never becomes finished again.
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata) == false)
+    }
+
     @Test("discardCommit ends only the exact commit and leaves a tombstone without an outcome")
     func discardCommitLeavesTombstone() async throws {
         let fixture = makeDiskFixture(label: "discard")

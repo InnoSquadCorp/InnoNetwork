@@ -132,10 +132,13 @@ public struct DownloadConfiguration: Sendable {
     /// without closing the TCP connection.
     ///
     /// Time the process spends suspended, or the device asleep, does not
-    /// count. A background session keeps transferring while the app is
-    /// suspended but reports no progress to it, so after a suspension longer
-    /// than half the timeout the watchdog's first check cancels nothing,
-    /// which gives the session time to report again.
+    /// count once it delays the watchdog's next check. A background session
+    /// keeps transferring while the app is suspended but reports no progress
+    /// to it, so after a suspension longer than half the timeout the
+    /// watchdog's first check cancels nothing, which gives the session time
+    /// to report again. A suspension that ends before the next check is due
+    /// leaves no trace the process can observe, so up to half the timeout of
+    /// it can still count.
     ///
     /// The init clamps non-`nil` values up to a 100-millisecond floor so
     /// `Duration.zero` (or pathologically small values) cannot turn the
