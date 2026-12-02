@@ -24,6 +24,26 @@ This adapter sits next to the existing `OpenAPIRequest` /
 `InnoNetworkClientTransport` deliberately mirrors the shape of
 `swift-openapi-urlsession` so adopting it is a one-line type swap.
 
+## Request URL resolution
+
+The transport appends the generated request path after the path of the
+`serverURL` you give the generated client, with exactly one `/` between them.
+A trailing `/` on the generated path is kept, as `swift-openapi-urlsession`
+keeps it, so servers that route `/users/` and `/users` differently, such as
+Django with `APPEND_SLASH`, receive the path the OpenAPI document declares:
+
+| Server URL | Generated path | Request URL |
+|------------|----------------|-------------|
+| `https://api.example.com/v1` | `/users` | `https://api.example.com/v1/users` |
+| `https://api.example.com/v1` | `/users/` | `https://api.example.com/v1/users/` |
+| `https://api.example.com/v1/` | `/users/42/` | `https://api.example.com/v1/users/42/` |
+| `https://api.example.com/v1` | `/` | `https://api.example.com/v1` |
+
+The generator percent-encodes the query before the transport sees it, so the
+transport forwards it without re-encoding. A request target that carries a
+scheme, an authority, a fragment, or a `.` or `..` segment is rejected with
+`.invalidRequestURL(baseURL:path:)` before anything is sent.
+
 ## Wiring a generated client
 
 ```swift

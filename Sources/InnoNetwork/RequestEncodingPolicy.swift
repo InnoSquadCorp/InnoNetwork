@@ -14,6 +14,12 @@ public enum RequestEncodingPolicy: Sendable {
     /// Encode parameters as a query string using the supplied encoder.
     /// `rootKey` wraps top-level scalar/array values into a single named
     /// parameter when set.
+    ///
+    /// Names and values are percent-encoded as Foundation encodes a
+    /// `URLQueryItem`, except that `+` is sent as `%2B` so form-style query
+    /// parsers do not read it as a space; a space is sent as `%20`. A query in
+    /// the configured base URL is kept byte for byte, and these items follow
+    /// it after `&`.
     case query(URLQueryEncoder, rootKey: String?)
 
     /// Encode parameters as a JSON request body using the supplied encoder.

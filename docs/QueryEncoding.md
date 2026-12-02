@@ -37,20 +37,68 @@ components in `APIDefinition.path`, `MultipartAPIDefinition.path`, or
 `EndpointBuilder` paths; a literal `?` or `#` is rejected with
 `NetworkError.configuration(reason: .invalidRequest(...))`.
 
-The base URL path is preserved and endpoint paths are appended after it. A
-leading slash in the endpoint path does not reset the base path:
+The base URL path is preserved and endpoint paths are appended after it with
+exactly one `/` between them. A leading slash in the endpoint path does not
+reset the base path. A trailing slash is kept: when the endpoint path ends with
+`/` and has at least one segment, the URL ends with exactly one `/`, because
+servers such as Django (`APPEND_SLASH`) route `/users/` and `/users`
+differently. An empty or `/` endpoint path resolves to the base path:
 
 | Base URL | Endpoint path | Result |
 |----------|---------------|--------|
 | `https://api.example.com/v1` | `/users` | `https://api.example.com/v1/users` |
 | `https://api.example.com/v1/` | `users/%E2%9C%93` | `https://api.example.com/v1/users/%E2%9C%93` |
+| `https://api.example.com/v1` | `/users/` | `https://api.example.com/v1/users/` |
+| `https://api.example.com` | `users/` | `https://api.example.com/users/` |
+| `https://api.example.com/v1` | `/users/{id}/` with `id = 42` | `https://api.example.com/v1/users/42/` |
+| `https://api.example.com/v1` | `/users//` | `https://api.example.com/v1/users/` |
+| `https://api.example.com/v1/` | `""` or `/` | `https://api.example.com/v1` |
 
-Already percent-encoded path segments are preserved. Query values must be
+An encoded `%2F` at the end of a path is data, not a trailing slash. Already
+percent-encoded path segments are preserved. Query values must be
 provided through `parameters` plus `URLQueryEncoder`, or through
 `EndpointBuilder.query(_:)` for builder-style endpoints. Raw spaces and non-ASCII
 characters in literal paths are percent-encoded before the request is sent;
 malformed percent escapes such as `%`, `%2`, or `%ZZ` are rejected with
 `NetworkError.configuration(reason: .invalidRequest(...))`.
+
+## Percent-encoding on the wire
+
+Every query name and value that InnoNetwork serializes is percent-encoded the
+way Foundation encodes a `URLQueryItem`, with one difference: a `+` is sent as
+`%2B`. This covers `URLQueryEncoder` output (`.query` transports, macro `query`
+properties, `EndpointBuilder.query(_:)`), `EncodedRequestOptions.queryItems`,
+and API keys placed in the query by `RequestSecurity`.
+
+Most servers parse a query string with form rules (PHP, Rails, Java servlets,
+Express `qs`, Python `parse_qs`), which read a literal `+` as a space. Without
+the escape, a phone number `+821012345678`, a base64 API key, or a search for
+`c++` would arrive changed.
+
+| Character | Sent as |
+|-----------|---------|
+| `+` | `%2B` |
+| space | `%20` |
+| `&`, `=`, `#`, `%` | `%26`, `%3D`, `%23`, `%25` |
+| `"`, `<`, `>`, `[`, `\`, `]`, `^`, `` ` ``, `{`, `\|`, `}`, control characters | percent-encoded |
+| `;`, `/`, `?`, `:`, `@`, `!`, `$`, `'`, `(`, `)`, `*`, `,` | literal |
+| letters, digits, `-`, `.`, `_`, `~` | literal |
+| non-ASCII | percent-encoded UTF-8 bytes |
+
+For example, `["q": "a+b c&d=e;f/g"]` is sent as `q=a%2Bb%20c%26d%3De;f/g`.
+
+A query that is already in the configured base URL is sent byte for byte, and
+serialized items follow it after `&`. With the base URL
+`https://api.example.com/v1?client=ios+app`, the endpoint path `/search` and the
+query `["phone": "+8210"]`, the request goes to
+`https://api.example.com/v1/search?client=ios+app&phone=%2B8210`. An API key
+placed in the query is appended the same way, after the query already on the
+request.
+
+`application/x-www-form-urlencoded` bodies follow form rules instead: a space
+becomes `+` and a `+` becomes `%2B`. The OpenAPI client transport
+(`InnoNetworkClientTransport`) forwards the query that `swift-openapi-generator`
+has already percent-encoded without re-encoding it.
 
 ## Comparison with OpenAPI / RFC 6570
 
@@ -85,8 +133,8 @@ query keys.
   manually, or rewrite the request model to flat keys.
 - **FastAPI.** Use `Query(...)` with explicit parameter names matching the bracketed form,
   or pre-flatten on the client.
-- **NGINX log analysis.** Bracket characters are percent-encoded (`%5B`, `%5D`) on the
-  wire; logs show `tags%5B0%5D=a`. Decode before grepping.
+- **NGINX log analysis.** Bracket characters and `+` are percent-encoded (`%5B`, `%5D`,
+  `%2B`) on the wire; logs show `tags%5B0%5D=a` and `phone=%2B8210`. Decode before grepping.
 
 ## Mismatch troubleshooting
 

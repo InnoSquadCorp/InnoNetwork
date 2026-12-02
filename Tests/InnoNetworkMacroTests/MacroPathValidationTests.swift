@@ -27,5 +27,25 @@ struct MacroPathValidationTests {
             }
         }
     }
+
+    @Test func trailingSlashSurvivesValidationAndExpansion() throws {
+        let anchor = StringLiteralExprSyntax(content: "path")
+        for path in ["/users/", "users/", "/users/{id}/"] {
+            try EndpointDefinitionExpansion.validatePathLiteral(path, anchor: anchor)
+        }
+
+        var usedProperties: Set<String> = []
+        let expanded = try EndpointDefinitionExpansion.interpolatedPath(
+            "/users/{id}/",
+            properties: [
+                "id": .init(sourceName: "id", isOptional: false, typeKind: .concrete, type: nil)
+            ],
+            usedProperties: &usedProperties,
+            anchor: anchor
+        )
+        #expect(expanded.hasPrefix("/users/\\("))
+        #expect(expanded.hasSuffix("(self.id)))/"))
+        #expect(usedProperties == ["id"])
+    }
 }
 #endif

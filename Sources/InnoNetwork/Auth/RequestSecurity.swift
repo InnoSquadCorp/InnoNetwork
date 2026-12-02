@@ -47,7 +47,10 @@ public struct RequestSecurity: Sendable {
     public enum Location: Sendable, Equatable {
         /// A single HTTP header.
         case header
-        /// An exact, case-sensitive URL query parameter.
+        /// An exact, case-sensitive URL query parameter, appended after the
+        /// request's existing query without re-encoding it. The name and
+        /// value are percent-encoded like other query items, so `+` in a
+        /// base64 key is sent as `%2B`.
         case query
         /// An exact, case-sensitive cookie name.
         case cookie

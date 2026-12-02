@@ -42,7 +42,7 @@ package struct RequestBuilder {
             allowsInsecureHTTP: configuration.allowsInsecureHTTP
         )
         if let metadata = executable as? any EncodedExecutableMetadata, !metadata.queryItems.isEmpty {
-            targetURL.append(queryItems: metadata.queryItems)
+            targetURL = try Self.appending(metadata.queryItems, to: targetURL)
         }
         let payload = try executable.makePayload()
         var didTransferPayloadOwnership = false
@@ -75,7 +75,7 @@ package struct RequestBuilder {
         case .data(let data):
             httpBody = data
         case .queryItems(let queryItems):
-            targetURL.append(queryItems: queryItems)
+            targetURL = try Self.appending(queryItems, to: targetURL)
         case .fileURL(let url, let contentType):
             bodySource = .file(url, cleanupAfterUse: false)
             bodyContentType = contentType
@@ -117,6 +117,16 @@ package struct RequestBuilder {
                 )
             )
         }
+    }
+
+    /// Appends serialized query items, sending `+` as `%2B` and keeping the
+    /// configured base URL's query byte for byte (see `EndpointQueryBuilder`).
+    private static func appending(_ queryItems: [URLQueryItem], to url: URL) throws -> URL {
+        guard let result = EndpointQueryBuilder.url(url, appending: queryItems) else {
+            throw NetworkError.configuration(
+                reason: .invalidRequest("Query parameters could not be added to the request URL."))
+        }
+        return result
     }
 
     private func refreshDynamicDefaultHeaders(
