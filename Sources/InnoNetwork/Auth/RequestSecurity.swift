@@ -30,6 +30,12 @@ public protocol RequestCredentialProvider: Sendable {
 /// Persist the replacement in application-owned storage before returning. Core
 /// shares overlapping renewals only within the same `RequestSecurity` value,
 /// origin, scheme, exact requested scopes and selected realm/principal.
+///
+/// Core never cancels a renewal it has started. When every request waiting
+/// for it is cancelled, the renewal still runs to completion and its result is
+/// dropped, so persisting the replacement is what keeps it. Return in bounded
+/// time: until it returns, a renewal keeps its group, later requests for that
+/// group wait for it, and it counts against the limit of 64 groups.
 public protocol OAuthCredentialRefreshing: RequestCredentialProvider {
     /// Renews for the frozen identity and declared scopes, never server-suggested scopes.
     func refreshCredential(
