@@ -172,20 +172,50 @@ struct DownloadHTTPStatusValidationTests {
         await fixture.tearDown()
     }
 
-    @Test("A configured acceptable set can admit a status the default rejects")
-    func configuredAcceptableSetWidensAdmission() async throws {
-        let fixture = try await StatusFixture(
-            label: "status-delegate-custom-accept",
-            acceptableStatusCodes: [200, 404]
+    @Test(
+        "An acceptable set that is empty or leaves 2xx is rejected before anything is claimed",
+        arguments: [Set<Int>(), [200, 404], Set(200..<300).union([304]), [199, 200]]
+    )
+    func acceptableSetOutsideSuccessRangeIsRejected(statusCodes: Set<Int>) async throws {
+        let rootURL = try makeStatusTestRoot("status-config-rejected")
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let sessionIdentifier = makeDownloadTestSessionIdentifier("status-config-rejected")
+        let configuration = DownloadConfiguration.advanced(
+            sessionIdentifier: sessionIdentifier,
+            transfer: DownloadTransferPack(acceptableStatusCodes: statusCodes),
+            persistence: DownloadPersistencePack(baseDirectoryURL: rootURL)
         )
 
-        fixture.finish(statusCode: 404)
+        #expect {
+            _ = try DownloadManager(configuration: configuration)
+        } throws: { error in
+            Self.isInvalidStatusCodeConfiguration(error)
+        }
+        // The rejection opened no store and left the identifier unclaimed.
+        let created = try FileManager.default.contentsOfDirectory(atPath: rootURL.path)
+        #expect(created.isEmpty)
+        #expect {
+            _ = try StubDownloadHarness(
+                acceptableStatusCodes: statusCodes,
+                label: "status-config-rejected",
+                sessionIdentifier: sessionIdentifier
+            )
+        } throws: { error in
+            Self.isInvalidStatusCodeConfiguration(error)
+        }
+        let accepted = try StubDownloadHarness(
+            acceptableStatusCodes: [200, 206],
+            label: "status-config-accepted",
+            sessionIdentifier: sessionIdentifier
+        )
+        await accepted.manager.shutdown()
+    }
 
-        #expect(await waitForTaskState(fixture.task, timeout: 10.0) { $0.isTerminal })
-        #expect(await fixture.task.state == .completed)
-        #expect(try Data(contentsOf: fixture.destinationURL) == StatusFixture.body)
-
-        await fixture.tearDown()
+    private static func isInvalidStatusCodeConfiguration(_ error: any Error) -> Bool {
+        guard case .configuration(reason: .invalidRequest(let message))? = error as? NetworkError else {
+            return false
+        }
+        return message.contains("acceptableStatusCodes")
     }
 
     @Test("A configured acceptable set can reject a status the default admits")
