@@ -140,7 +140,12 @@ reuse:
 - Successful unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`, and unknown
   methods) invalidate all cached variants for the normalized target URI. This
   implements the RFC 9111 §4.4 target-URI requirement; `Location` and
-  `Content-Location` candidate invalidation remains out of scope.
+  `Content-Location` candidate invalidation remains out of scope. Every client
+  whose configuration uses the same cache instance is fenced together, even
+  when the configurations were built separately, so an earlier GET on one
+  client cannot store its response after another client's unsafe request has
+  invalidated the target URI. A custom cache that is a value type is fenced
+  per configuration.
 
 The response `Vary` header is processed automatically. `Vary: *` responses are
 not stored, while concrete `Vary` headers capture a snapshot of the named request

@@ -53,8 +53,20 @@ RFC 9111 §4.4 requires caches to invalidate stored responses for the
 request target URI after a non-error response to an unsafe request method.
 InnoNetwork applies that rule in `RequestExecutor` after refresh-token
 replay has been decided and before response interceptors or status
-validation run. Clients constructed from copies of one configuration share
-the mutation fence for their configured cache:
+validation run.
+
+Every client whose configuration uses the same cache instance shares one
+mutation fence for it, whether the clients were built from copies of one
+configuration or from separately built configurations, for example with
+different base URLs or authentication. An older GET on one client therefore
+cannot store its response after another client's unsafe request has
+invalidated the target URI. The fence is found through a process-wide
+registry keyed by the identity of a cache that is a class or an actor, such
+as `InMemoryResponseCache` or `PersistentResponseCache`. The registry holds
+the cache weakly and keeps neither it nor the fence alive. A custom cache
+that is a value type has no identity to share, so each configuration holding
+one keeps its own fence; share one class or actor instance among clients
+that must see each other's invalidations. Invalidation follows these rules:
 
 | Trigger | Status | Behavior in 6.x |
 | --- | --- | --- |

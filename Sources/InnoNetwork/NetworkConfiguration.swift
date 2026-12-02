@@ -114,11 +114,16 @@ public struct NetworkConfiguration: Sendable {
     package let responseCachePolicy: ResponseCachePolicy
     /// Cache storage used when ``responseCachePolicy`` is enabled.
     package let responseCache: (any ResponseCache)?
-    /// Serializes cache mutations for every client constructed from this
-    /// configuration value. `NetworkConfiguration` copies retain the same
-    /// coordinator so a shared cache cannot be repopulated by an older request
-    /// running through another client.
-    package let responseCacheMutations = ResponseCacheMutationCoordinator()
+    /// Serializes cache mutations for every client whose configuration uses
+    /// the same ``responseCache`` instance, so a shared cache cannot be
+    /// repopulated by an older request running through another client.
+    /// Copies of a configuration retain the same coordinator, and separately
+    /// built configurations whose cache is the same class or actor instance
+    /// obtain it from a process-wide registry that holds the cache weakly. A
+    /// cache that is a value type has no identity to share, so each
+    /// configuration holding one keeps its own coordinator, as does a
+    /// configuration without a cache.
+    package let responseCacheMutations: ResponseCacheMutationCoordinator
     /// Additional client-scoped request header names whose values are
     /// fingerprinted before they become part of a response-cache identity.
     package let responseCacheSensitiveHeaderNames: Set<String>
@@ -471,6 +476,7 @@ public struct NetworkConfiguration: Sendable {
         self.requestCoalescingPolicy = requestCoalescingPolicy
         self.responseCachePolicy = responseCachePolicy
         self.responseCache = responseCache
+        self.responseCacheMutations = ResponseCacheMutationRegistry.shared.coordinator(for: responseCache)
         self.responseCacheSensitiveHeaderNames = Set(
             responseCacheSensitiveHeaderNames.map { $0.lowercased() }
         )
