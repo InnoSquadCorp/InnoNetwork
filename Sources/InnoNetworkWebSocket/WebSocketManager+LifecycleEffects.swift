@@ -263,10 +263,10 @@ extension WebSocketManager {
             guard case .finishTerminal(let generation) = effect else { return nil }
             return generation
         }.first
-        let finalTerminalPublicationIndex: Int? =
+        let terminalPublicationIndices: [Int] =
             terminalGeneration == nil
-            ? nil
-            : effects.indices.last { index in
+            ? []
+            : effects.indices.filter { index in
                 switch effects[index] {
                 case .publishDisconnected, .publishError, .publishTerminalError:
                     true
@@ -274,6 +274,7 @@ extension WebSocketManager {
                     false
                 }
             }
+        let finalTerminalPublicationIndex = terminalPublicationIndices.last
         let acquiredTerminalLifecycleGate = terminalGeneration != nil && !lifecycleGateAlreadyHeld
         if let terminalGeneration, acquiredTerminalLifecycleGate {
             await acquireTaskLifecycleGateUnconditionally(taskID: task.id)
@@ -300,8 +301,24 @@ extension WebSocketManager {
                 releaseTaskLifecycleGate(taskID: task.id)
             }
         }
+        var closedEventConsumerAdmission = false
+        defer {
+            if closedEventConsumerAdmission {
+                reopenEventConsumerAdmission(taskID: task.id)
+            }
+        }
 
         for (effectIndex, effect) in effects.enumerated() {
+            if effectIndex == terminalPublicationIndices.first {
+                // The terminal state is already set. Let every consumer
+                // registration that is still in flight finish before the
+                // outcome is published, so it receives the outcome live, and
+                // refuse later registrations, which replay it from the
+                // terminal state instead. Either way the consumer sees the
+                // outcome exactly once.
+                await closeEventConsumerAdmissionAndWait(taskID: task.id)
+                closedEventConsumerAdmission = true
+            }
             switch effect {
             case .startConnection(generation: _):
                 // Transport preparation can invoke user handshake adapters and

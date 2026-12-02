@@ -276,6 +276,24 @@ public actor WebSocketManager {
         }
     }
 
+    /// Creates a task owned by this manager and starts its connection.
+    ///
+    /// The returned task can already be terminal. A URL that the configured
+    /// admission policy rejects fails the task with
+    /// ``WebSocketError/invalidURL(_:)``, and `permessageDeflateEnabled` on
+    /// the URLSession transport fails it with
+    /// ``WebSocketError/unsupportedProtocolFeature(_:)``. Both failures
+    /// complete before this method returns, reach the handler installed with
+    /// ``setOnErrorHandler(_:)``, and are replayed by ``events(for:)`` to a
+    /// caller that subscribes afterwards. A call made after ``shutdown()``
+    /// began returns a `.failed` task without publishing anything for it.
+    ///
+    /// - Parameters:
+    ///   - url: The socket endpoint. It must be `wss` unless the configuration
+    ///     allows insecure WebSocket transport.
+    ///   - subprotocols: Subprotocols to advertise in the opening handshake,
+    ///     in order of preference.
+    /// - Returns: The task. Observe it with ``events(for:)``.
     @discardableResult
     public func connect(url: URL, subprotocols: [String]? = nil) async -> WebSocketTask {
         let task = WebSocketTask(url: url, subprotocols: subprotocols)
@@ -289,15 +307,7 @@ public actor WebSocketManager {
                 policy: .webSocket(allowsInsecure: configuration.allowsInsecureWebSocket)
             )
         } catch {
-            let admissionError = WebSocketError.invalidURL("Rejected by URL admission policy")
-            _ = await task.applyLifecycleEvent(
-                .failure(
-                    generation: nil,
-                    disposition: .transportFailure(admissionError),
-                    error: admissionError
-                ),
-                context: .init(reconnectAction: .terminal)
-            )
+            await failRejectedURL(task)
             return task
         }
         guard beginShutdownTrackedOperation() else {
@@ -323,6 +333,36 @@ public actor WebSocketManager {
         }
         await startConnection(task)
         return task
+    }
+
+    /// Fails a task whose URL the admission policy rejected. The task is
+    /// neither registered nor connected yet.
+    ///
+    /// The failure runs the same terminal effects as any other terminal
+    /// failure, so the error handler observes it and a later ``events(for:)``
+    /// call replays it. None of those effects needs the task to be registered:
+    /// runtime cleanup and registry removal find nothing to remove, and the
+    /// publication reaches an event partition without consumers. After
+    /// shutdown admission closed, the task only records the failure, as every
+    /// other call made after shutdown does.
+    private func failRejectedURL(_ task: WebSocketTask) async {
+        let admissionError = WebSocketError.invalidURL("Rejected by URL admission policy")
+        let failure = WebSocketLifecycleEvent.failure(
+            generation: nil,
+            disposition: .transportFailure(admissionError),
+            error: admissionError
+        )
+        guard beginShutdownTrackedOperation() else {
+            _ = await task.applyLifecycleEvent(failure, context: .init(reconnectAction: .terminal))
+            return
+        }
+        defer { finishShutdownTrackedOperation() }
+        await acquireTaskLifecycleGateUnconditionally(taskID: task.id)
+        let transition = await task.applyLifecycleEvent(
+            failure,
+            context: .init(reconnectAction: .terminal)
+        )
+        await executeLifecycleEffectsAfterLockedApply(transition, for: task)
     }
 
     public func disconnect(_ task: WebSocketTask, closeCode: WebSocketCloseCode = .normalClosure) async {

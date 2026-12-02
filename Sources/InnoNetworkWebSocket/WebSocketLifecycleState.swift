@@ -158,6 +158,26 @@ package enum WebSocketLifecycleState: Sendable, Equatable {
         }
     }
 
+    /// The event that the transition into this terminal state published.
+    ///
+    /// Every reducer transition into `.failed` publishes `.error(error)`
+    /// through `.publishError` or `.publishTerminalError`, and every
+    /// transition into `.disconnected` publishes `.disconnected(error)`
+    /// through `.publishDisconnected`, in each case with the error it stores
+    /// in the state. The manager replays this event to observers that
+    /// subscribe after that publication. Nonterminal states return `nil`, as
+    /// does a failed state without an error, which only test seams produce.
+    package var terminalEvent: WebSocketEvent? {
+        switch self {
+        case .failed(_, _, _, _, _, let error):
+            error.map(WebSocketEvent.error)
+        case .disconnected(_, _, _, _, _, let error):
+            .disconnected(error)
+        case .idle, .connecting, .connected, .disconnecting, .reconnecting:
+            nil
+        }
+    }
+
     package func withAttempt(_ nextAttempt: Int) -> Self {
         switch self {
         case .idle(let generation, _, let autoReconnect):

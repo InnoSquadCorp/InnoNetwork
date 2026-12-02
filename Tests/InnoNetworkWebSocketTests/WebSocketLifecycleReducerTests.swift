@@ -335,6 +335,112 @@ struct WebSocketLifecycleReducerTests {
         #expect(lateFailure.effects == [.ignoreStaleCallback])
     }
 
+    @Test("every terminal transition publishes exactly the outcome its state replays")
+    func terminalTransitionsPublishTheOutcomeTheirStateReplays() {
+        let connecting = WebSocketLifecycleState.connecting(generation: 2, attempt: 0, autoReconnect: true)
+        let connected = WebSocketLifecycleState.connected(generation: 3, attempt: 1, autoReconnect: true)
+        let reconnecting = WebSocketLifecycleState.reconnecting(
+            generation: 4,
+            attempt: 1,
+            autoReconnect: true,
+            closeCode: .goingAway,
+            disposition: .peerRetryable(.goingAway, nil),
+            error: .disconnected(nil)
+        )
+        let manualError = WebSocketError.disconnected(
+            SendableUnderlyingError(domain: "Test.Manual", code: 1000, message: "manual")
+        )
+        let disconnecting = WebSocketLifecycleState.disconnecting(
+            generation: 5,
+            attempt: 0,
+            manualDisconnect: .init(closeCode: .normalClosure, error: manualError)
+        )
+        let rejection = WebSocketError.invalidURL("rejected")
+        let transportError = WebSocketError.connectionFailed(
+            SendableUnderlyingError(domain: "Test.Transport", code: 1, message: "transport")
+        )
+        let timeoutError = WebSocketError.disconnected(
+            SendableUnderlyingError(domain: "Test.CloseTimeout", code: 1000, message: "timeout")
+        )
+
+        let transitions: [WebSocketLifecycleTransition] = [
+            // URL admission rejection inside connect().
+            WebSocketLifecycleReducer.reduce(
+                state: .initial,
+                event: .failure(generation: nil, disposition: .transportFailure(rejection), error: rejection),
+                context: .init(reconnectAction: .terminal)
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: connecting,
+                event: .failure(generation: 2, disposition: .handshakeForbidden(403), error: transportError),
+                context: .init(reconnectAction: .terminal)
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: connecting,
+                event: .failure(generation: 2, disposition: .transportFailure(transportError), error: transportError),
+                context: .init(reconnectAction: .exceeded(reason: .attempts))
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: connected,
+                event: .failure(generation: 3, disposition: .transportFailure(transportError), error: transportError),
+                context: .init(reconnectAction: .exceeded(reason: .duration))
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: connected,
+                event: .didClose(
+                    generation: 3,
+                    closeCode: .normalClosure,
+                    disposition: .peerNormal(.normalClosure, nil),
+                    error: .disconnected(nil)
+                ),
+                context: .init(reconnectAction: .terminal)
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: connected,
+                event: .didClose(
+                    generation: 3,
+                    closeCode: .goingAway,
+                    disposition: .peerRetryable(.goingAway, nil),
+                    error: .disconnected(nil)
+                ),
+                context: .init(reconnectAction: .exceeded(reason: .attempts))
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: disconnecting,
+                event: .didClose(
+                    generation: 5,
+                    closeCode: .normalClosure,
+                    disposition: .manual(.normalClosure),
+                    error: nil
+                )
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: disconnecting,
+                event: .closeTimeout(closeCode: .normalClosure, error: timeoutError)
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: disconnecting,
+                event: .managerShutdown(error: transportError)
+            ),
+            WebSocketLifecycleReducer.reduce(
+                state: reconnecting,
+                event: .reconnectWindowExpired
+            ),
+        ]
+
+        for transition in transitions {
+            #expect(transition.state.publicState.isTerminal)
+            #expect(transition.effects.contains(.finishTerminal(generation: transition.state.generation)))
+            let published = transition.effects.compactMap(PublishedTerminalOutcome.init(effect:))
+            #expect(published.count == 1, "\(transition.effects)")
+            #expect(published.last == PublishedTerminalOutcome(event: transition.state.terminalEvent))
+        }
+
+        for state in [WebSocketLifecycleState.initial, connecting, connected, reconnecting, disconnecting] {
+            #expect(state.terminalEvent == nil)
+        }
+    }
+
     @Test("WebSocketTask updateState rejects illegal production transitions")
     func taskUpdateStateRejectsIllegalProductionTransitions() async {
         let task = WebSocketTask(url: URL(string: "wss://example.invalid/socket")!)
@@ -359,5 +465,34 @@ struct WebSocketLifecycleReducerTests {
         await task.restoreStateForTesting(.failed)
 
         #expect(await task.state == .failed)
+    }
+}
+
+/// Equatable projection of a terminal publication, either as the reducer
+/// effect or as the event the manager replays from the terminal state.
+private enum PublishedTerminalOutcome: Equatable {
+    case disconnected(WebSocketError?)
+    case error(WebSocketError)
+
+    init?(effect: WebSocketLifecycleEffect) {
+        switch effect {
+        case .publishDisconnected(let error):
+            self = .disconnected(error)
+        case .publishError(let error), .publishTerminalError(let error):
+            self = .error(error)
+        default:
+            return nil
+        }
+    }
+
+    init?(event: WebSocketEvent?) {
+        switch event {
+        case .disconnected(let error):
+            self = .disconnected(error)
+        case .error(let error):
+            self = .error(error)
+        default:
+            return nil
+        }
     }
 }

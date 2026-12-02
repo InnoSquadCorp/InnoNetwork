@@ -85,10 +85,14 @@ the server will either reject the handshake or assume frames are
 deflated and corrupt them.
 
 If `WebSocketMessagingPack(permessageDeflateEnabled: true)` is used with the
-built-in URLSession transport, ``WebSocketManager`` fails the connection
-before creating a socket and publishes
-``WebSocketError/unsupportedProtocolFeature(_:)`` through the normal error
-callback/event path. That makes compression misconfiguration
+built-in URLSession transport, ``WebSocketManager`` fails the task with
+``WebSocketError/unsupportedProtocolFeature(_:)`` before creating a socket.
+The failure completes inside ``WebSocketManager/connect(url:subprotocols:)``,
+so the returned task is already `.failed`. The error reaches the handler set
+with ``WebSocketManager/setOnErrorHandler(_:)`` once, and
+``WebSocketManager/events(for:)`` called after `connect` returns yields
+`.error(.unsupportedProtocolFeature(.permessageDeflate))` and then finishes.
+That makes compression misconfiguration
 visible during rollout instead of silently opening an uncompressed connection.
 Deployments that require compression should move to an optional transport that
 can negotiate RFC 7692 end to end.
