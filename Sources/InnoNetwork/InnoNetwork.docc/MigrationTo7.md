@@ -319,7 +319,11 @@ The optional products change in the same release. Their own documentation
 catalogs describe the new behavior:
 
 - **InnoNetworkDownload** validates the HTTP status before a file is staged
-  (`DownloadTransferPack(acceptableStatusCodes:)`, default `200..<300`).
+  (`DownloadTransferPack(acceptableStatusCodes:)`, default `200..<300`). The
+  set must be a non-empty subset of `200...299`; `DownloadManager` throws
+  `NetworkError.configuration(reason: .invalidRequest(_:))` otherwise.
+  A task whose finished file could not be moved to its destination can be
+  retried, which moves the kept file again, or cancelled, which deletes it.
   `DownloadError.maxRetriesExceeded` becomes
   `.maxRetriesExceeded(lastError:)`, and `.unacceptableStatusCode(_:)` is
   added. An automatic retry resumes from the failed attempt's resume data, a
@@ -365,6 +369,11 @@ with more detail.
 | An unreconcilable `304` removes the stored entry, so a replay is unconditional. | Servers with inconsistent validators | Not configurable |
 | Every access to ``NetworkOperation/events`` returns its own stream that replays the lifecycle, so each consumer receives both events; consumers sharing the 6.x stream divided them. | Code that observes `events` from more than one place | Not configurable |
 | An inactive VPN path reports `.vpnInactive` instead of `.unknown` on Swift 6.2 and 6.3. | Code that treats ``NetworkUnsatisfiedReason/unknown`` specially | Not configurable |
+| A `+` in a serialized query name or value is sent as `%2B`, and a query in the configured base URL is sent byte for byte. | Servers that expected a literal `+`; stored responses for URLs with a `+` miss once | Not configurable |
+| A trailing `/` on an endpoint path is kept, for requests, streams, and `InnoNetworkClientTransport`. | Endpoints declared with a trailing `/` against servers that route only the slashless path | Remove the trailing `/` |
+| An OAuth renewal keeps running when every request waiting for it is cancelled, and later requests join it. | ``OAuthCredentialRefreshing`` providers that relied on cancellation | Not configurable; give the provider its own timeout |
+| Configurations built separately around the same cache instance share one cache mutation fence. | Apps that share a cache between differently configured clients | Separate cache instances |
+| A WebSocket task that already ended replays its outcome once to `events(for:)` and `addEventListener`, and a URL rejected inside `connect` reaches the error handler. | Code that subscribes after a task ended | Not configurable |
 
 Downloads validate the HTTP status, resume a retry from resume data, and honor
 `pause(_:)` during a retry wait, including after a relaunch. A WebSocket
