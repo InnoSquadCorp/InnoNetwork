@@ -149,6 +149,14 @@ fails, the task reports `DownloadError.fileSystemError` and preserves the
 receipt and staged recovery evidence instead of silently reinstalling over a
 caller-owned file.
 
+A commit that fails before its receipt is durable — the volume is full, or the
+destination folder is gone — also reports `DownloadError.fileSystemError` and
+keeps the journal. `retry(_:)` installs the journal again without downloading
+the file; only a journal that can no longer be installed, such as one whose
+file the system purged, is discarded and the file downloaded again.
+`cancel(_:)`, `cancelAll()`, and `cancelAll(matching:)` delete the journal, and
+when neither happens the next launch replays the commit.
+
 ```swift
 // Optional: explicitly await restoration (every public entry point already
 // awaits it internally, so this is only needed when callers want to gate

@@ -243,6 +243,40 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   them, so while one download's file was being committed every other download
   looked stalled and was cancelled. The watchdog also no longer cancels a
   download whose finished file is waiting to be committed.
+- Retry and cancel a download whose finished file could not be moved to its
+  destination, for example on a full volume. The task failed with
+  `DownloadError.fileSystemError`, and `retry(_:)` and `cancel(_:)` did
+  nothing until the next launch moved the kept file. `retry(_:)` now moves
+  the kept file again without downloading it, and downloads it again only
+  when the kept file can no longer be moved. `cancel(_:)`, `cancelAll()` and
+  `cancelAll(matching:)` delete the kept file, so a later launch no longer
+  completes a cancelled download.
+- Report a download persistence write as successful once it is appended to
+  the log. When the compaction that followed failed, for example on a full
+  volume, the write was reported as failed although it was durable: a
+  download whose file was already installed failed, and the next launch
+  reported it completed. The compaction is now retried by a later write.
+- Pause a download whose resumed attempt is being recorded as active. The
+  pause looked for each phase it accepts in a separate write, so the resumed
+  attempt could be recorded between two of them; the pause then found none
+  and failed the download.
+- Keep the download inactivity watchdog from counting the time the app was
+  suspended. A background session keeps transferring while the app is
+  suspended but reports no progress to it, so the watchdog cancelled healthy
+  downloads as soon as the app ran again. The watchdog now leaves out the
+  time by which a suspension delayed its checks, and its first check after a
+  suspension longer than the timeout cancels nothing, so a transfer has time
+  to report again and one that stays silent is still cancelled. Up to half
+  the timeout of a suspension can still count: the watchdog sees a
+  suspension only through the checks it delays.
+- Leave a download that has not failed alone in `retry(_:)`. The call closed
+  the running attempt's completion admission, so its finished file was
+  refused and the task stayed `.downloading`.
+- Run one `retry(_:)` of a download at a time. A second retry of the same
+  failed download could close the completion admission of the attempt the
+  first one had just started, so its finished file was refused and the task
+  stayed `.downloading`. The second call now waits for the first and retries
+  only a task that is still failed.
 
 ## [6.1.1] - 2026-10-07
 

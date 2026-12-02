@@ -91,6 +91,24 @@ request agree on what counts as offline. The connectivity failures are the
 connection timeout, not a connectivity failure, so a retry after it goes
 straight to backoff.
 
+### When the file cannot be moved to its destination
+
+A finished transfer is kept in the manager's completion journal until it has
+been moved to the destination. When the move fails — the volume is full, or
+the destination folder is gone — the task fails with
+``DownloadError/fileSystemError(_:)`` and the journal keeps the file:
+
+- ``DownloadManager/retry(_:)`` moves the kept file again without downloading
+  it. Fix the cause first: a move that fails again keeps the file for another
+  retry. Only a kept file that can no longer be moved, such as one the system
+  purged from the caches directory, is downloaded again.
+- ``DownloadManager/cancel(_:)``, ``DownloadManager/cancelAll()``, and
+  ``DownloadManager/cancelAll(matching:)`` delete the kept file.
+- When neither happens, the next launch moves the kept file again.
+
+The move copies the file next to the destination before it removes the kept
+one, so it needs free space for a second copy of the file while it runs.
+
 ## Topics
 
 ### Essentials

@@ -75,7 +75,7 @@ private actor FailingUpsertDownloadTaskStore: DownloadTaskStore {
 
     func transitionResumeState(
         id: String,
-        from expectedLifecycle: DownloadTaskPersistence.Record.Lifecycle?,
+        fromAny expectedLifecycles: [DownloadTaskPersistence.Record.Lifecycle?],
         to lifecycle: DownloadTaskPersistence.Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool { false }
@@ -120,6 +120,14 @@ private actor FailingUpsertDownloadTaskStore: DownloadTaskStore {
     }
 
     func abandonCommit(
+        id: String,
+        metadata: DownloadTaskPersistence.CommitMetadata?
+    ) async throws -> Bool {
+        _ = (id, metadata)
+        throw PersistenceTestError.upsertFailed
+    }
+
+    func discardCommit(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata?
     ) async throws -> Bool {
@@ -572,14 +580,15 @@ struct PersistenceFsyncPolicyTests {
         #expect(await reader.record(forID: "task-valid")?.destinationURL == destinationURL)
     }
 
-    @Test(".onCheckpoint policy surfaces checkpoint fsync failures")
-    func onCheckpointPolicyThrowsWhenCheckpointFsyncFails() async throws {
+    @Test(".onCheckpoint policy never installs a checkpoint whose fsync failed")
+    func onCheckpointPolicyKeepsLogWhenCheckpointFsyncFails() async throws {
         let baseDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("inno-fsync-checkpoint-fail-\(UUID().uuidString)", isDirectory: true)
+        let sessionIdentifier = "test.fsync.checkpoint.fail.\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(at: baseDirectory) }
 
         let persistence = try DownloadTaskPersistence(
-            sessionIdentifier: "test.fsync.checkpoint.fail.\(UUID().uuidString)",
+            sessionIdentifier: sessionIdentifier,
             baseDirectoryURL: baseDirectory,
             fsyncPolicy: .onCheckpoint,
             fsync: failFsyncWithEIO
@@ -594,18 +603,29 @@ struct PersistenceFsyncPolicyTests {
             )
         }
 
-        do {
-            try await persistence.upsert(
-                id: "task-999",
-                url: url,
-                destinationURL: baseDirectory.appendingPathComponent("file-999.zip")
+        // The 1000th event compacts. Its append is durable, so the failed
+        // checkpoint fsync defers the compaction instead of failing the write.
+        try await persistence.upsert(
+            id: "task-999",
+            url: url,
+            destinationURL: baseDirectory.appendingPathComponent("file-999.zip")
+        )
+
+        let storeDirectory =
+            baseDirectory
+            .appendingPathComponent("InnoNetworkDownload", isDirectory: true)
+            .appendingPathComponent(
+                DownloadSessionStorageKey.component(for: sessionIdentifier),
+                isDirectory: true
             )
-            Issue.record("Expected checkpoint fsync failure to throw")
-        } catch let error as POSIXError {
-            #expect(error.code == .EIO)
-        } catch {
-            Issue.record("Expected POSIXError.EIO, got \(error)")
-        }
+        let checkpointURL = storeDirectory.appendingPathComponent("checkpoint.json")
+        #expect(FileManager.default.fileExists(atPath: checkpointURL.path) == false)
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: sessionIdentifier,
+            baseDirectoryURL: baseDirectory
+        )
+        #expect(await reader.allRecords().count == 1_000)
+        #expect(await reader.record(forID: "task-999")?.lifecycle == .active)
     }
 
     @Test(".onCheckpoint policy fsyncs parent directory after checkpoint rename")

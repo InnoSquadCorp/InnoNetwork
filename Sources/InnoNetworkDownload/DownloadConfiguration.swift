@@ -131,6 +131,15 @@ public struct DownloadConfiguration: Sendable {
     /// mid-transfer stalls — for example when a server stops feeding bytes
     /// without closing the TCP connection.
     ///
+    /// The time by which a suspension of the process, or the device
+    /// sleeping, delays the watchdog's next check does not count. A
+    /// background session keeps transferring while the app is suspended but
+    /// reports no progress to it, so after a suspension longer than the
+    /// timeout the watchdog's first check cancels nothing, which gives the
+    /// session time to report again. The watchdog sees a suspension only
+    /// through the checks it delays, so up to half the timeout of any
+    /// suspension can still count.
+    ///
     /// The init clamps non-`nil` values up to a 100-millisecond floor so
     /// `Duration.zero` (or pathologically small values) cannot turn the
     /// watchdog into a "cancel every task after one poll" generator. Pass
