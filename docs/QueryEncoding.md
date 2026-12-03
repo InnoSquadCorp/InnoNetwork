@@ -95,6 +95,11 @@ query `["phone": "+8210"]`, the request goes to
 placed in the query is appended the same way, after the query already on the
 request.
 
+`InnoNetworkClientTransport` does not append: it replaces the base URL's query
+with the query of the generated request, so a base URL query is dropped from
+generated-client requests. Put such a parameter in the OpenAPI document or in a
+middleware instead.
+
 `application/x-www-form-urlencoded` bodies follow form rules instead: a space
 becomes `+` and a `+` becomes `%2B`. The OpenAPI client transport
 (`InnoNetworkClientTransport`) forwards the query that `swift-openapi-generator`

@@ -43,8 +43,8 @@ import os
 /// kept, as `swift-openapi-urlsession` keeps it: `/users/` against
 /// `https://api.example.com/v1` is sent to `https://api.example.com/v1/users/`.
 /// The generated query is already percent-encoded and is forwarded without
-/// re-encoding. A request target with a scheme, an authority, a fragment or a
-/// `.` or `..` segment is rejected as
+/// re-encoding; it replaces any query in the base URL. A request target with a
+/// scheme, an authority, a fragment or a `.` or `..` segment is rejected as
 /// ``InnoNetworkClientTransportError/invalidRequestURL(baseURL:path:)``.
 public final class InnoNetworkClientTransport: ClientTransport {
     /// Maximum number of bytes the transport will collect from an

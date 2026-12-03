@@ -40,9 +40,11 @@ Django with `APPEND_SLASH`, receive the path the OpenAPI document declares:
 | `https://api.example.com/v1` | `/` | `https://api.example.com/v1` |
 
 The generator percent-encodes the query before the transport sees it, so the
-transport forwards it without re-encoding. A request target that carries a
-scheme, an authority, a fragment, or a `.` or `..` segment is rejected with
-`.invalidRequestURL(baseURL:path:)` before anything is sent.
+transport forwards it without re-encoding. That query replaces any query in the
+`serverURL`, so a parameter in the server URL's query is not sent. A request
+target that carries a scheme, an authority, a fragment, or a `.` or `..`
+segment is rejected with `.invalidRequestURL(baseURL:path:)` before anything is
+sent.
 
 ## Wiring a generated client
 

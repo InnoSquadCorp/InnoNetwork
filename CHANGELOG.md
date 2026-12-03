@@ -138,7 +138,8 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `URLQueryEncoder` output, `EncodedRequestOptions.queryItems` and an API key
   that `RequestSecurity` places in the query. Every other character is encoded
   as before, and a query in the configured base URL is now sent byte for byte
-  instead of being decoded and encoded again.
+  instead of being decoded and encoded again. `InnoNetworkClientTransport`
+  still replaces that query with the generated request's query.
 - Keep a trailing `/` on an endpoint path, for requests, streams and
   `InnoNetworkClientTransport`. `/users/` was sent as `/users`, which servers
   such as Django with `APPEND_SLASH` route differently. An empty or `/` path

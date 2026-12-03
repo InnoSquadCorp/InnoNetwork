@@ -684,7 +684,10 @@ setting that restores the old behavior, where one exists.
   it literally, and servers that parse queries with form rules read it as a
   space, so `+8210…`, a base64 key or `c++` arrived changed. Every other
   character is encoded as before, and a query in the configured base URL is
-  now sent byte for byte. *Affected:* servers that expected a literal `+`;
+  now sent byte for byte by the client's requests and streams.
+  `InnoNetworkClientTransport` still replaces the base URL's query with the
+  generated request's query, as in 6.x. *Affected:* servers that expected a
+  literal `+`;
   stored responses for URLs with a `+` miss once after the upgrade. *Keep
   6.x:* not configurable.
 - [ ] **A trailing `/` on an endpoint path is kept.** `/users/` against
