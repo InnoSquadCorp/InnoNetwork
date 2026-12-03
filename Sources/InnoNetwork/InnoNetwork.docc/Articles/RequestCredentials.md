@@ -182,8 +182,18 @@ values never share credentials. A provider used by multiple configurations must
 coordinate its own shared rotating refresh token and persist replacements before
 returning; core does not provide an IdP-wide refresh-token store or failure cooldown.
 The coordinator retains only in-flight work, limited to 64 groups and 128 waiters
-per group. Cancelling a waiter does not cancel peers; cancelling the last waiter
-cancels the provider task. Providers must cooperate with cancellation.
+per group. As with the session refresh, cancelling a waiter only removes that
+waiter, which receives `CancellationError`; it never cancels peers or the
+provider task. Once the token endpoint may have rotated the refresh token,
+stopping the provider could lose the replacement before the application persists
+it. A renewal that every waiter has left therefore keeps running and keeps its
+group: a request that arrives before it finishes joins it instead of exchanging
+the same refresh token again, and when it finishes with no waiter left, its result
+is dropped. Until its provider returns, such a renewal still counts against the
+group limit; while 64 groups are in flight, a renewal for another group fails at
+once with ``RequestSecurityFailure/refreshFailed`` without calling the provider.
+Providers must therefore return in bounded time, for example by applying their
+own request timeout.
 
 ## Current limits
 

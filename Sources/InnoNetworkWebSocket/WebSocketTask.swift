@@ -241,6 +241,22 @@ public actor WebSocketTask: Identifiable {
         return true
     }
 
+    /// Returns the terminal outcome to replay to an observer that subscribes
+    /// after this task finished.
+    ///
+    /// The outcome is derived from the final lifecycle state rather than kept
+    /// in a manager-side table whose memory would grow with every finished
+    /// task. The reducer never leaves a terminal state and ownership is never
+    /// reassigned, so a non-`nil` result stays the same for this handle.
+    ///
+    /// - Parameter managerID: The manager asking to replay the outcome.
+    /// - Returns: The event the terminal transition published, or `nil` while
+    ///   the task is not terminal or when `managerID` does not own it.
+    package func terminalEvent(ownedBy managerID: UUID) -> WebSocketEvent? {
+        guard ownerManagerID == managerID else { return nil }
+        return lifecycleState.terminalEvent
+    }
+
     /// Claims the single explicit retry allowed for this terminal handle.
     /// Automatic reconnect does not use this path and continues to advance the
     /// generation on the same task.

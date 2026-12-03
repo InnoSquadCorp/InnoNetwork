@@ -227,7 +227,8 @@ any other status is never staged or moved to the destination. `408`, `416`, `429
 unacceptable status fails at once with ``DownloadError/unacceptableStatusCode(_:)``. A
 resumed attempt refused for its stale resume point restarts from the source instead, as
 described under "Pause and resume" above.
-Responses that are not HTTP are not validated.
+Responses that are not HTTP are not validated. The set must be a non-empty subset of
+`200...299`; ``DownloadManager`` rejects any other set when it is created.
 
 ## Cellular and roaming
 

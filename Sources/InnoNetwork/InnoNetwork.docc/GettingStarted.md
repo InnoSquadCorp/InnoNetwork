@@ -86,8 +86,12 @@ catalog. Multipart and streaming endpoints use their dedicated definition
 protocols.
 
 Endpoint paths are appended after the configured base URL path even when they
-start with `/`. Keep query values in a macro endpoint's `query` property, a
-manual endpoint's `parameters`, or ``EndpointBuilder/query(_:)``. The macro
+start with `/`. Starting with 7.0, a trailing `/` is kept (`/users/` against
+`https://api.example.com/v1` is sent to `https://api.example.com/v1/users/`),
+and a `+` in a query name or value is sent as `%2B`, so form-style servers do
+not read it as a space; 6.1.1 drops the trailing `/` and sends `+` literally.
+Keep query values in a macro endpoint's `query` property, a manual endpoint's
+`parameters`, or ``EndpointBuilder/query(_:)``. The macro
 rejects a literal `?` or `#` at compile time; hand-written/runtime paths are
 rejected as ``NetworkError/configuration(reason:)`` with
 ``NetworkConfigurationFailureReason/invalidRequest(_:)``.

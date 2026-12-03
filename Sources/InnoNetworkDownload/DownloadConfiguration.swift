@@ -158,7 +158,9 @@ public struct DownloadConfiguration: Sendable {
     /// status outside the set is reported as a typed
     /// `DownloadHTTPStatusFailure` and the response body is never staged.
     /// Defaults to `200..<300`; resumed transfers return 206, which is
-    /// inside. Responses that are not HTTP are not validated.
+    /// inside. Responses that are not HTTP are not validated. The set must
+    /// be a non-empty subset of `200...299`; ``DownloadManager`` rejects any
+    /// other set when it is created.
     package let acceptableStatusCodes: Set<Int>
     /// Foundation session mode. Foreground mode is the secure default and
     /// enforces admission before every redirect. Background mode preserves

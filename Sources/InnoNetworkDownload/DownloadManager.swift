@@ -91,12 +91,17 @@ public actor DownloadManager {
     ///
     /// - Parameter configuration: Session, retry, event, and persistence
     ///   settings for this download domain.
-    /// - Throws: ``DownloadManagerError/duplicateSessionIdentifier(_:)`` if
+    /// - Throws: `NetworkError.configuration(reason: .invalidRequest(_:))` if
+    ///   the configuration's acceptable status codes are empty or include a
+    ///   status outside `200...299`;
+    ///   ``DownloadManagerError/duplicateSessionIdentifier(_:)`` if
     ///   another live manager has already claimed the same session identifier,
     ///   or the underlying persistence directory cannot be created, locked,
     ///   or read. Transient access failures preserve existing state so a later
     ///   initialization attempt can restore it.
     public init(configuration: DownloadConfiguration = .safeDefaults()) throws {
+        // Reject the configuration before the persistence store is opened.
+        try Self.validate(configuration)
         try self.init(
             configuration: configuration,
             persistence: try DownloadTaskPersistence(
@@ -113,6 +118,7 @@ public actor DownloadManager {
         persistence: DownloadTaskPersistence,
         clock: any InnoNetworkClock = SystemClock()
     ) throws {
+        try Self.validate(configuration)
         // Claim the session identifier before constructing the URLSession so a
         // duplicate-identifier failure cannot leak a delegate-attached session
         // (its deinit would otherwise outlive the throwing init).
@@ -167,6 +173,7 @@ public actor DownloadManager {
         registersSessionIdentifier: Bool = true,
         clock: any InnoNetworkClock = SystemClock()
     ) throws {
+        try Self.validate(configuration)
         let completionStager =
             completionStager
             ?? DownloadCompletionStager(
@@ -598,6 +605,20 @@ public actor DownloadManager {
         // bounded teardown latency should call `shutdown()` explicitly so the
         // session identifier is released before this fallback runs.
         session.finishTasksAndInvalidate()
+    }
+
+    /// Rejects a configuration the manager cannot honour, before anything
+    /// is claimed or opened.
+    static func validate(_ configuration: DownloadConfiguration) throws {
+        let statusCodes = configuration.acceptableStatusCodes
+        guard !statusCodes.isEmpty, statusCodes.allSatisfy({ (200...299).contains($0) }) else {
+            let listed = statusCodes.sorted().map(String.init).joined(separator: ", ")
+            throw NetworkError.configuration(
+                reason: .invalidRequest(
+                    "DownloadTransferPack acceptableStatusCodes must be a non-empty subset of 200...299; got [\(listed)]."
+                )
+            )
+        }
     }
 
     private static func registerSessionIdentifier(_ identifier: String) throws {

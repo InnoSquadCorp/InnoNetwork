@@ -507,25 +507,28 @@ extension WebSocketManagerShutdownTests {
         #expect(await iterator.next() == nil)
     }
 
-    @Test("terminal registry removal rejects new listeners and streams before manager shutdown")
-    func terminalTaskRejectsNewEventConsumers() async {
+    @Test("terminal registry removal replays the outcome to new listeners and streams before manager shutdown")
+    func terminalTaskReplaysOutcomeToNewEventConsumers() async throws {
         let harness = makeShutdownHarness()
-        let callbackCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+        let recorder = WebSocketEventRecorder()
         let task = await harness.manager.connect(
             url: URL(string: "wss://example.invalid/terminal-event-registration")!
         )
         await harness.manager.finishTaskBecauseManagerIsShutdown(task)
         #expect(await harness.manager.task(withId: task.id) == nil)
+        let terminalOutcome = TerminalReplayOutcome.error(WebSocketManager.managerShutdownError())
 
-        _ = await harness.manager.addEventListener(for: task) { _ in
-            callbackCount.withLock { $0 += 1 }
+        // A late listener receives the replay alone and never joins the
+        // retired partition.
+        _ = await harness.manager.addEventListener(for: task) { event in
+            recorder.record(event)
         }
         #expect(await harness.manager.listenerCount(for: task) == 0)
-        #expect(callbackCount.withLock { $0 } == 0)
+        #expect(try await recorder.waitForCount(atLeast: 1, matching: { _ in true }, timeout: 1.0))
+        #expect(recorder.snapshot().map(TerminalReplayOutcome.init) == [terminalOutcome])
 
         let stream = await harness.manager.events(for: task)
-        var iterator = stream.makeAsyncIterator()
-        #expect(await iterator.next() == nil)
+        #expect(await collectReplayOutcomes(stream) == [terminalOutcome])
 
         let shutdown = Task { await harness.manager.shutdown() }
         #expect(await harness.session.waitForInvalidation())
@@ -536,7 +539,7 @@ extension WebSocketManagerShutdownTests {
     @Test("terminal cleanup drains admitted consumer registration before closing the partition")
     func terminalCleanupDrainsAdmittedConsumerRegistration() async throws {
         let harness = makeShutdownHarness()
-        let callbackCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+        let recorder = WebSocketEventRecorder()
         let cleanupReturned = OSAllocatedUnfairLock<Bool>(initialState: false)
         let task = await harness.manager.connect(
             url: URL(string: "wss://example.invalid/terminal-registration-race")!
@@ -559,20 +562,24 @@ extension WebSocketManagerShutdownTests {
         try #require(await harness.manager.isEventConsumerAdmissionClosed(taskID: task.id))
         #expect(!cleanupReturned.withLock { $0 })
 
-        _ = await harness.manager.eventHub.addListener(taskID: task.id) { _ in
-            callbackCount.withLock { $0 += 1 }
+        _ = await harness.manager.eventHub.addListener(taskID: task.id) { event in
+            recorder.record(event)
         }
         await harness.manager.finishEventConsumerRegistration(taskID: task.id)
         await cleanup.value
+        let terminalOutcome = TerminalReplayOutcome.error(WebSocketManager.managerShutdownError())
 
         #expect(cleanupReturned.withLock { $0 })
         #expect(await harness.manager.listenerCount(for: task) == 0)
         #expect(!(await harness.manager.isEventConsumerAdmissionClosed(taskID: task.id)))
-        #expect(callbackCount.withLock { $0 } == 0)
+        // The terminal publication waited for the admitted registration, so
+        // the outcome reached its listener's queue before the partition
+        // retired.
+        #expect(try await recorder.waitForCount(atLeast: 1, matching: { _ in true }, timeout: 1.0))
+        #expect(recorder.snapshot().map(TerminalReplayOutcome.init) == [terminalOutcome])
 
         let lateStream = await harness.manager.events(for: task)
-        var iterator = lateStream.makeAsyncIterator()
-        #expect(await iterator.next() == nil)
+        #expect(await collectReplayOutcomes(lateStream) == [terminalOutcome])
 
         let shutdown = Task { await harness.manager.shutdown() }
         #expect(await harness.session.waitForInvalidation())

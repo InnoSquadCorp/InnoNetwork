@@ -33,6 +33,9 @@ public protocol Endpoint: Sendable {
     /// Values may contain path placeholders already expanded by callers or
     /// generated clients. The executor combines this path with
     /// the client's configured base URL before request interceptors run.
+    /// A leading `/` does not replace the base URL's path, and a trailing `/`
+    /// is kept: `/users/` against `https://api.example.com/v1` is sent to
+    /// `https://api.example.com/v1/users/`.
     var path: String { get }
 
     /// Session bearer authentication required by this endpoint.

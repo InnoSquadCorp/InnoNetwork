@@ -65,15 +65,20 @@ for await event in await manager.events(for: task) {
 }
 ```
 
-If a server answers a download with a status outside `2xx` on purpose, widen
-the set:
+The set can narrow the default, for example to accept only `200` and the
+`206` of a resumed transfer:
 
 ```swift
 let configuration = DownloadConfiguration.advanced(
     sessionIdentifier: "com.example.app.media",
-    transfer: DownloadTransferPack(acceptableStatusCodes: Set(200..<300).union([304]))
+    transfer: DownloadTransferPack(acceptableStatusCodes: [200, 206])
 )
 ```
+
+It cannot widen it. The body of a status outside `2xx` is an error page, a
+redirect, or empty, never the requested file, so creating a
+``DownloadManager`` with an empty set or with any status outside `200...299`
+throws `NetworkError.configuration(reason: .invalidRequest(_:))`.
 
 An automatic retry continues from the resume data of the failed attempt
 instead of restarting from byte 0, and falls back to a fresh request when the

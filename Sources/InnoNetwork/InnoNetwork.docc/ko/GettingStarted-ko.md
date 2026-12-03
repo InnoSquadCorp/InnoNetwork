@@ -85,8 +85,12 @@ let users = try await client.request(
 multipart 및 streaming 은 각각 전용 definition protocol 을 사용하세요.
 
 엔드포인트 경로는 설정된 base URL 의 경로 뒤에 그대로 이어붙여집니다. 슬래시(`/`)
-로 시작하더라도 base URL 의 경로는 보존됩니다. 쿼리는 macro endpoint 의 `query`,
-manual endpoint 의 `parameters`, 또는 ``EndpointBuilder/query(_:)`` 에서 표현합니다.
+로 시작하더라도 base URL 의 경로는 보존됩니다. 7.0 부터는 끝의 `/` 도 유지되어
+`https://api.example.com/v1` 에 `/users/` 를 붙이면 `https://api.example.com/v1/users/`
+로 전송되고, form 규칙으로 쿼리를 해석하는 서버가 공백으로 읽지 않도록 쿼리 이름과
+값의 `+` 는 `%2B` 로 전송됩니다. 6.1.1 은 끝의 `/` 를 지우고 `+` 를 그대로 보냅니다.
+쿼리는 macro endpoint 의 `query`, manual endpoint 의 `parameters`, 또는
+``EndpointBuilder/query(_:)`` 에서 표현합니다.
 macro path 의 `?` / `#` 는 컴파일 시점에, hand-written/runtime path 는
 ``NetworkError/configuration(reason:)`` 으로 거부됩니다.
 

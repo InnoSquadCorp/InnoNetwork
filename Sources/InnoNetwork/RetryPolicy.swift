@@ -28,10 +28,11 @@ public protocol RetryPolicy: Sendable {
     var retryDelay: TimeInterval { get }
     /// Optional absolute ceiling for `Retry-After` waits.
     ///
-    /// When `nil`, the coordinator honors server hints after applying the
-    /// policy's computed retry delay floor. When non-`nil`, the coordinator
-    /// caps server hints at this value but will not reduce the wait below
-    /// `retryDelay(for:)`.
+    /// When `nil`, the coordinator honors the hint a policy returns after
+    /// applying the policy's computed retry delay floor; the policy decides
+    /// any cap itself (``ExponentialBackoffRetryPolicy`` caps it at its
+    /// `maxDelay`). When non-`nil`, the coordinator caps server hints at this
+    /// value but will not reduce the wait below `retryDelay(for:)`.
     var maxRetryAfterDelay: TimeInterval? { get }
     /// Returns the delay (in seconds) for the given retry index.
     /// `retryIndex` is 0-based and represents actual retry executions.
@@ -152,7 +153,8 @@ public struct ExponentialBackoffRetryPolicy: RetryPolicy {
     ///   - maxTotalRetries: Maximum total retry count even if the counter is reset.
     ///   - retryDelay: Base retry delay in seconds.
     ///   - maxRetryAfterDelay: Maximum delay honored from a `Retry-After`
-    ///     header. Pass `nil` to honor server hints without an absolute cap.
+    ///     header. Pass `nil` to cap server hints at `maxDelay` instead; this
+    ///     policy never honors an uncapped hint.
     ///   - maxDelay: Maximum delay for exponential backoff in seconds.
     ///   - jitterRatio: Jitter ratio applied to the delay (e.g., 0.2 means ±20%). Must be non-negative; negative jitter results are clamped to 0.
     ///   - waitsForNetworkChanges: Whether a retry that follows a connectivity

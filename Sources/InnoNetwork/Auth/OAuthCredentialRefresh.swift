@@ -2,8 +2,16 @@ import Foundation
 import os
 
 /// Lives in one RequestSecurity configuration, never in a global token cache.
-/// Only in-flight results are retained. A cancelled waiter cannot cancel peers;
-/// the last waiter cancels the provider task and removes the entry immediately.
+/// Only in-flight results are retained.
+///
+/// As with the session refresh, a cancelled waiter only leaves: it receives
+/// `CancellationError`, while the provider task runs until it returns and its
+/// entry stays in place, even after the last waiter has gone. Once the token
+/// endpoint may have rotated the refresh token, cancelling the provider could
+/// stop the application from persisting the replacement, and dropping the
+/// entry early would let a second renewal exchange the same refresh token. A
+/// request that arrives meanwhile joins the running renewal. When the
+/// provider returns with no waiter left, the result is dropped.
 actor OAuthCredentialRefreshCoordinator {
     private struct Key: Hashable {
         let scheme: String
@@ -19,12 +27,14 @@ actor OAuthCredentialRefreshCoordinator {
 
     private struct Entry {
         let id: UUID
-        var task: Task<Void, Never>?
         var waiters: [UUID: Waiter]
     }
 
     private var entries: [Key: Entry] = [:]
     var inFlightWaiterCount: Int { entries.values.reduce(0) { $0 + $1.waiters.count } }
+    /// Renewals whose provider has not returned yet, including any that
+    /// every waiter has left. Each one counts against the group bound.
+    var inFlightGroupCount: Int { entries.count }
 
     func refresh(
         scheme: RequestSecurity.Scheme, selection: RequestSecurity.Selection,
@@ -52,13 +62,17 @@ actor OAuthCredentialRefreshCoordinator {
                     entry.waiters[waiterID] = waiter
                     entries[key] = entry
                 } else {
+                    // A renewal that every waiter has left keeps its group
+                    // until its provider returns, so it still counts here.
                     guard entries.count < 64 else {
                         continuation.resume(throwing: RequestSecurityFailure.refreshFailed.networkError)
                         return
                     }
                     let entryID = UUID()
                     entries[key] = Entry(id: entryID, waiters: [waiterID: waiter])
-                    entries[key]?.task = Task {
+                    // Nothing keeps a handle to cancel: the renewal always
+                    // runs until its provider returns.
+                    Task {
                         let result: Result<RequestSecurity.Credential, Error>
                         do { result = .success(try await operation()) } catch { result = .failure(error) }
                         self.finish(key: key, id: entryID, result: result)
@@ -73,6 +87,9 @@ actor OAuthCredentialRefreshCoordinator {
         return credential
     }
 
+    /// Ends the renewal and answers every waiter still attached. With none
+    /// left the result is dropped; the provider has already been asked to
+    /// persist it.
     private func finish(key: Key, id: UUID, result: Result<RequestSecurity.Credential, Error>) {
         guard let entry = entries[key], entry.id == id else { return }
         entries[key] = nil
@@ -85,14 +102,11 @@ actor OAuthCredentialRefreshCoordinator {
         }
     }
 
+    /// Detaches one cancelled waiter. Neither cancels the provider nor removes
+    /// the entry, even when this was the last waiter.
     private func cancel(key: Key, waiter id: UUID) {
         guard var entry = entries[key], let waiter = entry.waiters.removeValue(forKey: id) else { return }
-        if entry.waiters.isEmpty {
-            entries[key] = nil
-            entry.task?.cancel()
-        } else {
-            entries[key] = entry
-        }
+        entries[key] = entry
         waiter.continuation.resume(throwing: CancellationError())
     }
 }

@@ -207,7 +207,9 @@ struct PreparedRequestSecurity: Sendable {
                     guard let current = result.url,
                         var parts = URLComponents(url: current, resolvingAgainstBaseURL: false)
                     else { throw RequestSecurityFailure.originMismatch.networkError }
-                    parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: name, value: value)]
+                    // Assigning `queryItems` would re-encode the whole query and
+                    // send an earlier `%2B` back as `+`; append after it instead.
+                    EndpointQueryBuilder.append([URLQueryItem(name: name, value: value)], to: &parts)
                     guard let updated = parts.url else { throw RequestSecurityFailure.invalidRequirements.networkError }
                     result.url = updated
                 case .cookie:

@@ -49,6 +49,9 @@ public extension TransportPolicy where Output: Decodable {
 
     /// Query-string request encoding, JSON response body. The default for
     /// `GET` endpoints.
+    ///
+    /// The query is sent as ``RequestEncodingPolicy/query(_:rootKey:)``
+    /// describes: `+` in a name or value as `%2B`, and a space as `%20`.
     static func query(
         encoder: URLQueryEncoder = URLQueryEncoder(),
         rootKey: String? = nil,
