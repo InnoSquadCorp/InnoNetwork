@@ -9,8 +9,8 @@ wrapper_jar="$wrapper_dir/gradle-wrapper.jar"
 
 # A wrapper update changes these pins in a human replacement PR; see
 # "Gradle updates land through a human replacement PR" in docs/CIAutomation.md.
-expected_url='https\://services.gradle.org/distributions/gradle-9.9.0-bin.zip'
-expected_distribution_sha='0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a'
+expected_url='https\://services.gradle.org/distributions/gradle-9.9.3-bin.zip'
+expected_distribution_sha='4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b'
 expected_wrapper_sha='621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8'
 
 property_value() {
