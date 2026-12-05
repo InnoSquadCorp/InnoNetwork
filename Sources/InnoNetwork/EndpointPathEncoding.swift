@@ -148,6 +148,15 @@ public enum EndpointPathEncoding {
 }
 
 package enum EndpointPathBuilder {
+    /// Resolves an endpoint path against a base URL.
+    ///
+    /// The endpoint path is appended after the base URL's path with exactly
+    /// one `/` between them, so a leading `/` never resets the base path.
+    /// When the endpoint path ends with `/` and has at least one segment, the
+    /// URL keeps exactly one trailing `/`: `/users/` against
+    /// `https://api.example.com/v1` resolves to
+    /// `https://api.example.com/v1/users/`. An empty or `/` endpoint path
+    /// resolves to the base path. The base URL's query is kept byte for byte.
     package static func makeURL(
         baseURL: URL,
         endpointPath: String,
@@ -158,18 +167,23 @@ package enum EndpointPathBuilder {
             throw NetworkError.configuration(reason: .invalidBaseURL("Base URL is malformed."))
         }
 
-        let basePath = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let childPath = try EndpointPathEncoding.percentEncodedPathLiteral(endpointPath)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let slash = CharacterSet(charactersIn: "/")
+        let basePath = components.percentEncodedPath.trimmingCharacters(in: slash)
+        let encodedEndpointPath = try EndpointPathEncoding.percentEncodedPathLiteral(endpointPath)
+        let childPath = encodedEndpointPath.trimmingCharacters(in: slash)
+        // Servers route `/users/` and `/users` differently (Django's
+        // APPEND_SLASH rejects a POST to the slashless path), so a trailing
+        // slash is part of the endpoint. A final `%2F` is data, not a slash.
+        let trailingSlash = !childPath.isEmpty && encodedEndpointPath.hasSuffix("/") ? "/" : ""
         switch (basePath.isEmpty, childPath.isEmpty) {
         case (true, true):
             components.percentEncodedPath = "/"
         case (true, false):
-            components.percentEncodedPath = "/" + childPath
+            components.percentEncodedPath = "/" + childPath + trailingSlash
         case (false, true):
             components.percentEncodedPath = "/" + basePath
         case (false, false):
-            components.percentEncodedPath = "/" + basePath + "/" + childPath
+            components.percentEncodedPath = "/" + basePath + "/" + childPath + trailingSlash
         }
 
         guard let url = components.url else {

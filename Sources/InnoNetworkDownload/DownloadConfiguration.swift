@@ -131,6 +131,15 @@ public struct DownloadConfiguration: Sendable {
     /// mid-transfer stalls — for example when a server stops feeding bytes
     /// without closing the TCP connection.
     ///
+    /// The time by which a suspension of the process, or the device
+    /// sleeping, delays the watchdog's next check does not count. A
+    /// background session keeps transferring while the app is suspended but
+    /// reports no progress to it, so after a suspension longer than the
+    /// timeout the watchdog's first check cancels nothing, which gives the
+    /// session time to report again. The watchdog sees a suspension only
+    /// through the checks it delays, so up to half the timeout of any
+    /// suspension can still count.
+    ///
     /// The init clamps non-`nil` values up to a 100-millisecond floor so
     /// `Duration.zero` (or pathologically small values) cannot turn the
     /// watchdog into a "cancel every task after one poll" generator. Pass
@@ -149,7 +158,9 @@ public struct DownloadConfiguration: Sendable {
     /// status outside the set is reported as a typed
     /// `DownloadHTTPStatusFailure` and the response body is never staged.
     /// Defaults to `200..<300`; resumed transfers return 206, which is
-    /// inside. Responses that are not HTTP are not validated.
+    /// inside. Responses that are not HTTP are not validated. The set must
+    /// be a non-empty subset of `200...299`; ``DownloadManager`` rejects any
+    /// other set when it is created.
     package let acceptableStatusCodes: Set<Int>
     /// Foundation session mode. Foreground mode is the secure default and
     /// enforces admission before every redirect. Background mode preserves

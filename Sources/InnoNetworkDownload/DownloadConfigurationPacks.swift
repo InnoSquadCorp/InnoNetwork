@@ -23,15 +23,24 @@ public struct DownloadTransferPack: Sendable {
     ///     to 24 hours.
     ///   - taskInactivityTimeout: Per-task watchdog that cancels a transfer
     ///     reporting no progress for this long; the task ends `.cancelled`.
-    ///     Values below 100 milliseconds are raised to that floor; `nil`
-    ///     disables the watchdog.
+    ///     The time by which a suspension of the app delays the watchdog's
+    ///     next check does not count, since a background session reports no
+    ///     progress to a suspended app; up to half the timeout of a
+    ///     suspension can still count. Values below 100
+    ///     milliseconds are raised to that floor; `nil` disables the
+    ///     watchdog.
     ///   - allowsCellularAccess: Whether transfers may use cellular
     ///     connectivity. Defaults to `false`; opt in when the product accepts
     ///     the cellular transfer cost.
     ///   - allowsInsecureHTTP: Whether plain `http` download sources are
     ///     accepted. Defaults to `false`.
     ///   - acceptableStatusCodes: HTTP status codes that count as a
-    ///     successfully finished transfer. Defaults to `200..<300`. The
+    ///     successfully finished transfer. Defaults to `200..<300`. The set
+    ///     can narrow that range but must be a non-empty subset of
+    ///     `200...299`: ``DownloadManager/init(configuration:)`` throws
+    ///     `NetworkError.configuration(reason: .invalidRequest(_:))`
+    ///     otherwise, because the body of any other status is an error page,
+    ///     a redirect, or empty, never the file. The
     ///     `206 Partial Content` that answers a resumed download's range
     ///     request is accepted even when the set omits it. A
     ///     response with any other status is never saved to the destination:

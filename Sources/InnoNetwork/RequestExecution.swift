@@ -8,6 +8,9 @@ import OSLog
 /// - none: No request body or query items should be attached to the outgoing request.
 /// - data: A fully encoded HTTP body, such as JSON, form-url-encoded bytes, multipart data, or another transport-specific payload.
 /// - queryItems: Encoded query parameters to append to the request URL.
+///   Names and values are percent-encoded as Foundation encodes a
+///   `URLQueryItem`, except that `+` is sent as `%2B`. A query in the
+///   configured base URL is kept byte for byte, and these items follow it.
 /// - fileURL: A file on disk to be streamed via `URLSession.upload(for:fromFile:)`.
 ///   Used for large multipart uploads that would otherwise exhaust memory if
 ///   loaded into a `Data`. The associated `contentType` is set as the
@@ -45,7 +48,8 @@ import OSLog
     var responseInterceptors: [ResponseInterceptor] { get }
     /// HTTP method used for the outgoing request.
     var method: HTTPMethod { get }
-    /// Path component appended to the configured base URL.
+    /// Path component appended to the configured base URL. A trailing `/`
+    /// is kept.
     var path: String { get }
     /// HTTP headers attached to the outgoing request.
     var headers: HTTPHeaders { get }

@@ -18,6 +18,8 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
     private var pendingUpsertWaiters: [CheckedContinuation<Void, Never>] = []
     private var suspendsTerminalWrites = false
     private var pendingTerminalWriteWaiters: [CheckedContinuation<Void, Never>] = []
+    private var suspendsSingleRemoves = false
+    private var pendingSingleRemoveWaiters: [CheckedContinuation<Void, Never>] = []
     /// Number of times the bulk `remove(ids:)` entry point has been invoked.
     /// Surface so tests can assert that `cancelAll` reaches persistence
     /// through the bulk path exactly once instead of looping `remove(id:)`.
@@ -75,6 +77,24 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     var pendingTerminalWriteCount: Int {
         pendingTerminalWriteWaiters.count
+    }
+
+    /// Holds every `remove(id:)` until ``resumeSingleRemoves()``.
+    func suspendSingleRemoves() {
+        suspendsSingleRemoves = true
+    }
+
+    func resumeSingleRemoves() {
+        suspendsSingleRemoves = false
+        let waiters = pendingSingleRemoveWaiters
+        pendingSingleRemoveWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    var pendingSingleRemoveCount: Int {
+        pendingSingleRemoveWaiters.count
     }
 
     func upsert(id: String, url: URL, destinationURL: URL, resumeData: Data?) async throws {
@@ -175,7 +195,7 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     func transitionResumeState(
         id: String,
-        from expectedLifecycle: DownloadTaskPersistence.Record.Lifecycle?,
+        fromAny expectedLifecycles: [DownloadTaskPersistence.Record.Lifecycle?],
         to lifecycle: DownloadTaskPersistence.Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
@@ -187,7 +207,7 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         if shouldFailUpsert {
             throw InMemoryDownloadTaskStoreError.upsertFailed(id)
         }
-        let finalizesResume = expectedLifecycle == .resuming && lifecycle == .active
+        let finalizesResume = expectedLifecycles == [.resuming] && lifecycle == .active
         if lifecycle == .pausing, let hook = beforePausingWrite {
             beforePausingWrite = nil
             await hook(id)
@@ -200,8 +220,14 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
             let record = records[id],
             record.lifecycle != .terminal,
             record.lifecycle != .committing,
-            record.lifecycle == expectedLifecycle
-        else { return false }
+            expectedLifecycles.contains(record.lifecycle)
+        else {
+            if lifecycle == .pausing, let hook = afterPausingRefused {
+                afterPausingRefused = nil
+                await hook(id)
+            }
+            return false
+        }
         records[id] = DownloadTaskPersistence.Record(
             id: id,
             url: record.url,
@@ -237,6 +263,15 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     func setAfterPausingWritten(_ hook: (@Sendable (String) async -> Void)?) {
         afterPausingWritten = hook
+    }
+
+    /// One-shot hook run when a write to `.pausing` finds none of the phases
+    /// it accepts, before the refusal returns. A test changes the phase in it
+    /// to reproduce a write that lands between two such checks.
+    private var afterPausingRefused: (@Sendable (String) async -> Void)?
+
+    func setAfterPausingRefused(_ hook: (@Sendable (String) async -> Void)?) {
+        afterPausingRefused = hook
     }
 
     /// One-shot hooks around the `.resuming` → `.active` write that records a
@@ -434,10 +469,21 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         )
     }
 
+    func discardCommit(
+        id: String,
+        metadata: DownloadTaskPersistence.CommitMetadata?
+    ) async throws -> Bool {
+        try await transitionCommitToTerminal(
+            id: id,
+            metadata: metadata,
+            outcome: nil
+        )
+    }
+
     private func transitionCommitToTerminal(
         id: String,
         metadata: DownloadTaskPersistence.CommitMetadata?,
-        outcome: DownloadTaskPersistence.CommitOutcome
+        outcome: DownloadTaskPersistence.CommitOutcome?
     ) async throws -> Bool {
         if suspendsTerminalWrites {
             await withCheckedContinuation { continuation in
@@ -447,9 +493,15 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
         if shouldFailUpsert {
             throw InMemoryDownloadTaskStoreError.upsertFailed(id)
         }
+        // As the append-log store does, a recorded finished receipt is
+        // written again or discarded, and a discard tombstone written again.
         guard let record = records[id],
-            record.lifecycle == .committing,
-            record.commitMetadata == metadata
+            record.commitMetadata == metadata,
+            record.lifecycle == .committing
+                || (record.lifecycle == .terminal
+                    && (outcome == .finished
+                        ? record.commitOutcome == .finished
+                        : outcome == nil && record.commitOutcome != .abandoned))
         else { return false }
         records[id] = DownloadTaskPersistence.Record(
             id: record.id,
@@ -519,6 +571,11 @@ actor InMemoryDownloadTaskStore: DownloadTaskStore {
 
     func remove(id: String) async throws {
         singleRemoveCallCount += 1
+        if suspendsSingleRemoves {
+            await withCheckedContinuation { continuation in
+                pendingSingleRemoveWaiters.append(continuation)
+            }
+        }
         if shouldFailRemove {
             throw InMemoryDownloadTaskStoreError.removeFailed(id)
         }

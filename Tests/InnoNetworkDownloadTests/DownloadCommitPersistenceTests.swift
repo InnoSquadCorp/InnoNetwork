@@ -310,7 +310,16 @@ struct DownloadCommitPersistenceTests {
         #expect(finished.lifecycle == .terminal)
         #expect(finished.commitMetadata == metadata)
         #expect(finished.commitOutcome == .finished)
-        #expect(try await persistence.finishCommit(id: firstID, metadata: metadata) == false)
+        // Writing the same receipt again succeeds and leaves it as it was. A
+        // receipt never becomes another commit's or another outcome.
+        #expect(try await persistence.finishCommit(id: firstID, metadata: metadata))
+        let rewritten = try #require(await persistence.record(forID: firstID))
+        #expect(rewritten.lifecycle == .terminal)
+        #expect(rewritten.commitMetadata == metadata)
+        #expect(rewritten.commitOutcome == .finished)
+        #expect(try await persistence.finishCommit(id: firstID, metadata: wrongMetadata) == false)
+        #expect(try await persistence.abandonCommit(id: firstID, metadata: metadata) == false)
+        #expect(await persistence.record(forID: firstID)?.commitOutcome == .finished)
         #expect(
             try await persistence.acknowledgeCommitOutcome(
                 id: firstID,
@@ -396,6 +405,140 @@ struct DownloadCommitPersistenceTests {
         #expect(abandonedPopulated.lifecycle == .terminal)
         #expect(abandonedPopulated.commitMetadata == metadata)
         #expect(abandonedPopulated.commitOutcome == .abandoned)
+    }
+
+    @Test("finishCommit writes a recorded finished receipt again, and the log replays it unchanged")
+    func finishCommitRewritesFinishedReceipt() async throws {
+        let fixture = makeDiskFixture(label: "rewrite-receipt")
+        defer { try? FileManager.default.removeItem(at: fixture.baseDirectory) }
+        let persistence = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        try await persistence.upsert(
+            id: fixture.id,
+            url: fixture.url,
+            destinationURL: fixture.destinationURL
+        )
+        let metadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "rewrite"
+        )
+        let otherMetadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "rewrite-other"
+        )
+        #expect(try await persistence.beginCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata))
+
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: otherMetadata) == false)
+        #expect(try await persistence.abandonCommit(id: fixture.id, metadata: metadata) == false)
+
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        let receipt = try #require(await reader.record(forID: fixture.id))
+        #expect(receipt.lifecycle == .terminal)
+        #expect(receipt.commitMetadata == metadata)
+        #expect(receipt.commitOutcome == .finished)
+        #expect(try await reader.acknowledgeCommitOutcome(id: fixture.id, metadata: metadata, outcome: .finished))
+        #expect(await reader.record(forID: fixture.id) == nil)
+    }
+
+    @Test("discardCommit discards the finished receipt of the same commit")
+    func discardCommitDiscardsFinishedReceipt() async throws {
+        let fixture = makeDiskFixture(label: "discard-receipt")
+        defer { try? FileManager.default.removeItem(at: fixture.baseDirectory) }
+        let persistence = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        try await persistence.upsert(
+            id: fixture.id,
+            url: fixture.url,
+            destinationURL: fixture.destinationURL
+        )
+        let metadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard-receipt"
+        )
+        let otherMetadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard-receipt-other"
+        )
+        #expect(try await persistence.beginCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata))
+
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: otherMetadata) == false)
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata))
+
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        let tombstone = try #require(await reader.record(forID: fixture.id))
+        #expect(tombstone.lifecycle == .terminal)
+        #expect(tombstone.commitMetadata == metadata)
+        #expect(tombstone.commitOutcome == nil)
+        // A discarded commit never becomes finished again.
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata) == false)
+    }
+
+    @Test("discardCommit ends only the exact commit and leaves a tombstone without an outcome")
+    func discardCommitLeavesTombstone() async throws {
+        let fixture = makeDiskFixture(label: "discard")
+        defer { try? FileManager.default.removeItem(at: fixture.baseDirectory) }
+        let persistence = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        try await persistence.upsert(
+            id: fixture.id,
+            url: fixture.url,
+            destinationURL: fixture.destinationURL
+        )
+        let metadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard"
+        )
+        let otherMetadata = makeMetadata(
+            originalRequestURL: fixture.url,
+            destinationURL: fixture.destinationURL,
+            suffix: "discard-other"
+        )
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata) == false)
+        #expect(try await persistence.beginCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: otherMetadata) == false)
+        #expect(await persistence.record(forID: fixture.id)?.lifecycle == .committing)
+
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata))
+
+        let reader = try DownloadTaskPersistence(
+            sessionIdentifier: fixture.sessionIdentifier,
+            baseDirectoryURL: fixture.baseDirectory
+        )
+        let tombstone = try #require(await reader.record(forID: fixture.id))
+        #expect(tombstone.lifecycle == .terminal)
+        #expect(tombstone.commitMetadata == metadata)
+        #expect(tombstone.commitOutcome == nil)
+        // Writing the tombstone again succeeds and leaves it as it was, so a
+        // discard whose first write reported a failure can make it durable.
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: metadata))
+        #expect(try await persistence.discardCommit(id: fixture.id, metadata: otherMetadata) == false)
+        let rewritten = try #require(await persistence.record(forID: fixture.id))
+        #expect(rewritten.lifecycle == .terminal)
+        #expect(rewritten.commitMetadata == metadata)
+        #expect(rewritten.commitOutcome == nil)
+        #expect(try await persistence.finishCommit(id: fixture.id, metadata: metadata) == false)
+        try await persistence.remove(id: fixture.id)
+        #expect(await persistence.record(forID: fixture.id) == nil)
     }
 
     @Test("Generic persistence mutations cannot alter or delete a committing row")

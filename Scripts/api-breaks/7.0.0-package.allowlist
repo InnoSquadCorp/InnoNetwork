@@ -35,3 +35,8 @@ API breakage: accessor RefreshLifecycleContext.now.Get() has return type change 
 API breakage: constructor RefreshLifecycleContext.init(now:failureCooldown:) has parameter 0 type change from Foundation.Date to Swift.Duration
 API breakage: constructor RefreshTokenCoordinator.init(policy:now:) has been removed
 API breakage: constructor UploadManager.init(configuration:session:channel:backgroundCompletionStore:invalidationTimeout:startPreparationHook:terminalPublicationHook:) has been removed
+API breakage: func AppendLogDownloadTaskStore.transitionResumeState(id:from:to:resumeData:) has parameter 1 type change from InnoNetworkDownload.DownloadTaskPersistence.Record.Lifecycle? to [InnoNetworkDownload.DownloadTaskPersistence.Record.Lifecycle?]
+API breakage: func DownloadTaskStore.transitionResumeState(id:from:to:resumeData:) has parameter 1 type change from InnoNetworkDownload.DownloadTaskPersistence.Record.Lifecycle? to [InnoNetworkDownload.DownloadTaskPersistence.Record.Lifecycle?]
+API breakage: func AppendLogDownloadTaskStore.transitionResumeState(id:from:to:resumeData:) has been renamed to func transitionResumeState(id:fromAny:to:resumeData:)
+API breakage: func DownloadTaskStore.transitionResumeState(id:from:to:resumeData:) has been renamed to func transitionResumeState(id:fromAny:to:resumeData:)
+API breakage: func DownloadTaskStore.discardCommit(id:metadata:) has been added as a protocol requirement

@@ -600,6 +600,62 @@ struct DownloadPauseResumeTests {
 
         await harness.manager.shutdown()
     }
+
+    // MARK: Pause racing a resume
+
+    @Test(
+        "A pause that races the resumed attempt's activation still pauses the task",
+        arguments: ResumeStart.allCases
+    )
+    func pauseRacingResumeActivationPauses(start: ResumeStart) async throws {
+        let fixture = try await PausedDownloadFixture(label: "pause-races-resume-activation", start: start)
+        let harness = fixture.harness
+        let task = fixture.task
+        let secondPauseResumeData = try makeRetryResumeData("second-pause")
+        fixture.resumedStub.scriptCancelResumeData(secondPauseResumeData)
+
+        let activationReached = ScriptedGate()
+        let activationReleased = ScriptedGate()
+        let activationWritten = ScriptedGate()
+        // The resumed attempt is running, and its record still says
+        // `.resuming` until the test lets resume record it as active.
+        await harness.store.setBeforeResumeFinalized { _ in
+            activationReached.open()
+            await activationReleased.wait()
+        }
+        await harness.store.setAfterResumeFinalized { _ in
+            activationWritten.open()
+        }
+        // A pause that is refused once lets the activation land before it
+        // looks again, the order that refused every phase the pause accepts.
+        await harness.store.setAfterPausingRefused { _ in
+            activationReleased.open()
+            await activationWritten.wait()
+        }
+        // A pause that is recorded lets the activation run; it then finds
+        // the pause and steps aside.
+        await harness.store.setAfterPausingWritten { _ in
+            activationReleased.open()
+        }
+
+        let resume = Task { await harness.manager.resume(task) }
+        await activationReached.wait()
+        #expect(await task.state == .downloading)
+        #expect(await harness.store.record(forID: task.id)?.lifecycle == .resuming)
+
+        await harness.manager.pause(task)
+        await resume.value
+
+        #expect(await task.state == .paused)
+        #expect(await task.error == nil)
+        #expect(await task.resumeData == secondPauseResumeData)
+        let record = await harness.store.record(forID: task.id)
+        #expect(record?.lifecycle == .paused)
+        #expect(record?.resumeData == secondPauseResumeData)
+        #expect(await harness.manager.runtimeTaskIdentifier(for: task) == nil)
+
+        await harness.manager.shutdown()
+    }
 }
 
 

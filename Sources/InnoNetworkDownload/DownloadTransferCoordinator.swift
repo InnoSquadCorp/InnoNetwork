@@ -384,6 +384,7 @@ package struct DownloadTransferCoordinator {
                 id: task.id,
                 metadata: metadata
             )
+            var hasFinishedReceipt = false
             if !didBegin {
                 let record = await persistence.record(forID: task.id)
                 if record?.lifecycle == .committing,
@@ -391,9 +392,29 @@ package struct DownloadTransferCoordinator {
                 {
                     // A pre-actor crash or duplicate delegate delivery already
                     // established the same authoritative commit. Replay it.
+                } else if record?.lifecycle == .terminal,
+                    record?.commitOutcome == .finished,
+                    record?.commitMetadata == metadata,
+                    (try? completionStager.validateCommittedFile(
+                        at: task.destinationURL,
+                        expectedByteCount: metadata.expectedByteCount,
+                        payloadSHA256: metadata.payloadSHA256
+                    )) != nil
+                {
+                    // This commit already finished: its receipt is written
+                    // only after the final file is installed, and the file
+                    // still matches it. The write that recorded the receipt
+                    // reached the log but reported a failure, and this is a
+                    // retry of the commit. Complete it as a launch would,
+                    // without installing the file again, once the receipt
+                    // is written again below.
+                    hasFinishedReceipt = true
                 } else {
                     await task.releaseTerminalTransitionClaim()
-                    if record?.lifecycle == .terminal {
+                    // A finished receipt whose destination no longer matches
+                    // keeps its journal: the launch that reports the failed
+                    // integrity check preserves it as recovery evidence.
+                    if record?.lifecycle == .terminal, record?.commitOutcome != .finished {
                         try? completionStager.cleanup(stagedCompletion)
                         completionAdmissionGate.release(taskID: task.id)
                     }
@@ -401,12 +422,17 @@ package struct DownloadTransferCoordinator {
                 }
             }
 
-            try installFinalFile(
-                from: stagedCompletion.payloadURL,
-                to: task.destinationURL,
-                stagingKey: metadata.stagingKey
-            )
-
+            if !hasFinishedReceipt {
+                try installFinalFile(
+                    from: stagedCompletion.payloadURL,
+                    to: task.destinationURL,
+                    stagingKey: metadata.stagingKey
+                )
+            }
+            // A receipt found by a retry is written again: the write that
+            // recorded it reported a failure, so nothing says it survives a
+            // power loss, and the journal below is removed only once a write
+            // of the receipt succeeded.
             guard
                 try await persistence.finishCommit(
                     id: task.id,
@@ -486,27 +512,19 @@ package struct DownloadTransferCoordinator {
     }
 
     /// Surfaces a commit failure without routing it through transport retry or
-    /// generic terminal persistence. The journal remains authoritative for a
-    /// later launch to replay.
+    /// generic terminal persistence. The journal remains authoritative: a
+    /// retry of the task installs it again, a cancellation discards it, and
+    /// a later launch replays it when neither happened.
     package func markCommitDeferredFailure(
         _ task: DownloadTask,
         error: Error,
         terminalClaimHeld: Bool = false
     ) async {
         let downloadError = DownloadError.fileSystemError(SendableUnderlyingError(error))
-        let didTransition: Bool
-        if terminalClaimHeld {
-            didTransition = await task.finishClaimedTerminalTransition(
-                to: .failed,
-                error: downloadError
-            )
-        } else {
-            didTransition =
-                await task.transitionToTerminal(
-                    .failed,
-                    error: downloadError
-                ) == .transitioned
-        }
+        let didTransition = await task.finishDeferredCommitFailure(
+            error: downloadError,
+            terminalClaimHeld: terminalClaimHeld
+        )
         guard didTransition else { return }
         let failedLifecycle = await task.lifecycleSnapshot()
         await eventHub.publishIfCurrent(.stateChanged(.failed), for: task.id) {
@@ -515,6 +533,11 @@ package struct DownloadTransferCoordinator {
         await eventHub.publishTerminalAndFinish(.failed(downloadError), for: task.id)
         await callbackDeliveryQueue.enqueueStateChanged(task, .failed)
         await callbackDeliveryQueue.enqueueFailed(task, downloadError)
+        // Only now may a retry or a cancellation act on the failure: a retry
+        // publishes into the next generation's partition and queues its own
+        // callbacks behind these. Queuing does not wait for delivery, so a
+        // failure callback that calls `retry(_:)` does not wait on itself.
+        await task.finishFailureFinalization()
     }
 
     package func destinationStageURL(

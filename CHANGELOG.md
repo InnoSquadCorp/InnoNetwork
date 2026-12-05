@@ -44,6 +44,9 @@ Versioning.
 - Add `ReachabilityReason.cellularDataUnavailable`.
 - Add `DownloadTransferPack(acceptableStatusCodes:)`,
   `DownloadError.unacceptableStatusCode(_:)` and `DownloadError.httpStatusCode`.
+  The acceptable set must be a non-empty subset of `200...299`;
+  `DownloadManager` throws `NetworkError.configuration(reason: .invalidRequest(_:))`
+  for any other set.
 - Add `WebSocketReconnectPack(stabilityInterval:)`.
 - Verify persistent-cache bodies against a recorded byte count and SHA-256
   digest, reported as `PersistentResponseCacheEvictionReason.bodyIntegrityMismatch`.
@@ -128,6 +131,24 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 - The persistent cache index format is version 5; a 6.x cache directory is
   reset on first open. Opening drops an entry whose body file has the wrong
   length and removes staging files a crash left behind.
+
+- Send `+` in a query name or value as `%2B`. Foundation left it literal, and
+  servers that parse a query with form rules read it as a space, so a phone
+  number, a base64 API key or a search for `c++` arrived changed. This covers
+  `URLQueryEncoder` output, `EncodedRequestOptions.queryItems` and an API key
+  that `RequestSecurity` places in the query. Every other character is encoded
+  as before, and a query in the configured base URL is now sent byte for byte
+  instead of being decoded and encoded again. `InnoNetworkClientTransport`
+  still replaces that query with the generated request's query.
+- Keep a trailing `/` on an endpoint path, for requests, streams and
+  `InnoNetworkClientTransport`. `/users/` was sent as `/users`, which servers
+  such as Django with `APPEND_SLASH` route differently. An empty or `/` path
+  still resolves to the base path.
+- Let an `OAuthCredentialRefreshing` renewal run until its provider returns
+  when every request waiting for it is cancelled. Cancelling the provider could
+  lose a rotated refresh token before the application stored it, and removing
+  the renewal at once let a second renewal exchange the same token. A request
+  that arrives meanwhile joins the running renewal.
 
 ### Removed
 
@@ -243,6 +264,54 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   them, so while one download's file was being committed every other download
   looked stalled and was cancelled. The watchdog also no longer cancels a
   download whose finished file is waiting to be committed.
+- Retry and cancel a download whose finished file could not be moved to its
+  destination, for example on a full volume. The task failed with
+  `DownloadError.fileSystemError`, and `retry(_:)` and `cancel(_:)` did
+  nothing until the next launch moved the kept file. `retry(_:)` now moves
+  the kept file again without downloading it, and downloads it again only
+  when the kept file can no longer be moved. `cancel(_:)`, `cancelAll()` and
+  `cancelAll(matching:)` delete the kept file, so a later launch no longer
+  completes a cancelled download.
+- Report a download persistence write as successful once it is appended to
+  the log. When the compaction that followed failed, for example on a full
+  volume, the write was reported as failed although it was durable: a
+  download whose file was already installed failed, and the next launch
+  reported it completed. The compaction is now retried by a later write.
+- Pause a download whose resumed attempt is being recorded as active. The
+  pause looked for each phase it accepts in a separate write, so the resumed
+  attempt could be recorded between two of them; the pause then found none
+  and failed the download.
+- Keep the download inactivity watchdog from counting the time the app was
+  suspended. A background session keeps transferring while the app is
+  suspended but reports no progress to it, so the watchdog cancelled healthy
+  downloads as soon as the app ran again. The watchdog now leaves out the
+  time by which a suspension delayed its checks, and its first check after a
+  suspension longer than the timeout cancels nothing, so a transfer has time
+  to report again and one that stays silent is still cancelled. Up to half
+  the timeout of a suspension can still count: the watchdog sees a
+  suspension only through the checks it delays.
+- Leave a download that has not failed alone in `retry(_:)`. The call closed
+  the running attempt's completion admission, so its finished file was
+  refused and the task stayed `.downloading`.
+- Run one `retry(_:)` of a download at a time. A second retry of the same
+  failed download could close the completion admission of the attempt the
+  first one had just started, so its finished file was refused and the task
+  stayed `.downloading`. The second call now waits for the first and retries
+  only a task that is still failed.
+- Fence cache writes across clients whose configurations were built
+  separately but share one cache instance. Each configuration had its own
+  mutation fence, so an earlier GET on one client could store its response
+  after an unsafe request on another client had invalidated the URI. A cache
+  that is a class or actor instance now has one fence for every configuration
+  that uses it.
+- Replay a finished WebSocket task's outcome to an observer that subscribes
+  afterwards. `events(for:)` returned an empty stream and `addEventListener`
+  delivered nothing, so a failure that completed inside
+  `connect(url:subprotocols:)`, such as a URL the admission policy rejects or
+  `permessageDeflateEnabled` on the URLSession transport, could not be
+  observed. A URL rejected by admission now also reaches the error handler,
+  and a subscription still being registered when the task ended receives the
+  outcome instead of an empty stream.
 
 ## [6.1.1] - 2026-10-07
 

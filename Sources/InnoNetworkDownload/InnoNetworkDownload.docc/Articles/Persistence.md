@@ -92,6 +92,11 @@ Compaction writes a temporary file and atomically renames it over `checkpoint.js
 truncates `events.log`. A crash mid-compaction is safe — the next launch detects the stale
 log and replays from the older checkpoint.
 
+Compaction runs after the write that triggers it has been appended to `events.log`, so a
+failed compaction — on a full volume, for example — never fails that write. The store keeps
+the checkpoint and log it has, which still replay to the same records, and compacts again on
+a later write.
+
 Tune the thresholds when a long-running process accumulates a very large download queue:
 
 ```swift

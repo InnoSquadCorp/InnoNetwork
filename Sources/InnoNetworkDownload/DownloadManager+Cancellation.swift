@@ -5,13 +5,30 @@ import InnoNetwork
 // terminal persistence, runtime cleanup, and callback delivery contract.
 extension DownloadManager {
 
+    /// Cancels a download and removes it from the manager.
+    ///
+    /// A task that has not ended moves to ``DownloadState/cancelled``. A task
+    /// that already ended keeps its state and only leaves the manager.
+    ///
+    /// When the transfer finished but moving the file to the destination
+    /// failed, cancelling also deletes the downloaded file the manager kept
+    /// for ``retry(_:)``; the task then can no longer be retried. A file
+    /// that is being moved to its destination right now completes instead.
     public func cancel(_ task: DownloadTask) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
         guard await waitForRestore() else { return }
         guard await runtimeRegistry.owns(task) else { return }
         await task.waitForFailureFinalization()
-        guard await claimDestructiveLifecycle(taskID: task.id) else { return }
+        if !(await claimDestructiveLifecycle(taskID: task.id)) {
+            // A completion journal owns the task. A failed commit's journal
+            // is discarded, and a commit in progress wins. A retry may have
+            // discarded an unusable journal meanwhile; the task is then
+            // cancelled as usual, so the retry cannot start a transfer.
+            guard await discardDeferredCommit(task, endingTask: true) == .notDeferred,
+                await claimDestructiveLifecycle(taskID: task.id)
+            else { return }
+        }
         await task.endRestoredSuccessAdmission()
         managerState.provisionalBackgroundRestoreFailureIDs.remove(task.id)
         managerState.pendingRestoreFailures.remove(task.id)
@@ -62,6 +79,8 @@ extension DownloadManager {
         await task.releaseTerminalPersistenceCleanupClaim()
     }
 
+    /// Cancels every registered download as ``cancel(_:)`` does, including
+    /// deleting the downloaded files kept for retrying failed commits.
     public func cancelAll() async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
@@ -69,7 +88,8 @@ extension DownloadManager {
         await cancelRegisteredTasks(runtimeRegistry.allTasks())
     }
 
-    /// Cancels every registered download whose start carried `tag`.
+    /// Cancels every registered download whose start carried `tag`, as
+    /// ``cancel(_:)`` does.
     ///
     /// Mirrors `DefaultNetworkClient.cancelAll(matching:)` so per-screen
     /// or per-feature teardown can interrupt only its own transfers. Tags
@@ -88,6 +108,13 @@ extension DownloadManager {
         tasks.reserveCapacity(candidates.count)
         for task in candidates {
             if await claimDestructiveLifecycle(taskID: task.id) {
+                tasks.append(task)
+            } else if await discardDeferredCommit(task, endingTask: true) == .notDeferred,
+                await claimDestructiveLifecycle(taskID: task.id)
+            {
+                // As in `cancel(_:)`: a failed commit's journal is discarded
+                // and a commit in progress wins; a journal a retry discarded
+                // meanwhile leaves the task to the ordinary cancellation.
                 tasks.append(task)
             }
         }

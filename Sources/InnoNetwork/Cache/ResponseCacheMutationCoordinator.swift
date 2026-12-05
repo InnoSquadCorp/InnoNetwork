@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Serializes cache mutations per target URI and invalidates write tokens
 /// captured before an unsafe response or a storage-prohibiting response.
@@ -7,6 +8,10 @@ import Foundation
 /// executor cannot assume that `set` and `invalidate` share one actor. Holding
 /// this coordinator's per-target lease across each cache mutation prevents an
 /// older GET from being stored after a newer mutation has invalidated it.
+///
+/// The fence holds only among clients that use the same coordinator, so
+/// `ResponseCacheMutationRegistry` gives every configuration whose cache is
+/// the same class or actor instance one shared coordinator.
 package actor ResponseCacheMutationCoordinator {
     package final class WriteToken: Sendable {
         let targetURI: String
@@ -35,6 +40,24 @@ package actor ResponseCacheMutationCoordinator {
     private var generations: [String: Generation] = [:]
     private var activeTargets: Set<String> = []
     private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// The registry entry that hands out this coordinator, if any; it is
+    /// removed when the coordinator is released.
+    private let registration: ResponseCacheMutationRegistry.Registration?
+
+    /// Creates a coordinator that no other configuration can find.
+    init() {
+        registration = nil
+    }
+
+    fileprivate init(registration: ResponseCacheMutationRegistry.Registration) {
+        self.registration = registration
+    }
+
+    deinit {
+        if let registration {
+            registration.registry.unregister(key: registration.key, coordinator: ObjectIdentifier(self))
+        }
+    }
 
     package func writeToken(for targetURI: String) -> WriteToken {
         if let token = generations[targetURI]?.token { return token }
@@ -89,5 +112,107 @@ package actor ResponseCacheMutationCoordinator {
             waiters[targetURI] = queued
         }
         next.resume()
+    }
+}
+
+/// Process-wide map from a response cache instance to the
+/// ``ResponseCacheMutationCoordinator`` every configuration using it shares.
+///
+/// Clients built from separate configurations can share one cache, as the
+/// persistent cache asks of every client in a process, and the mutation fence
+/// must then cover all of them. Entries are keyed by the identity of a cache
+/// that is a class or an actor, and hold both the cache and its coordinator
+/// weakly, so the registry keeps neither alive. Configurations, and the
+/// clients and requests built from them, retain the coordinator; an entry is
+/// removed when its coordinator is released. An entry whose cache has been
+/// released is never handed to another cache, even one allocated at the same
+/// address.
+///
+/// A cache that is a value type has no identity to share, so each
+/// configuration holding one keeps a coordinator of its own, as does a
+/// configuration without a cache.
+final class ResponseCacheMutationRegistry: Sendable {
+    /// The registry every `NetworkConfiguration` uses.
+    static let shared = ResponseCacheMutationRegistry()
+
+    /// What a registered coordinator needs to remove its entry.
+    fileprivate struct Registration: Sendable {
+        let registry: ResponseCacheMutationRegistry
+        let key: ObjectIdentifier
+    }
+
+    private struct Entry: Sendable {
+        weak var cache: (any ResponseCache & AnyObject)?
+        weak var coordinator: ResponseCacheMutationCoordinator?
+        /// Still identifies the coordinator after its weak reference clears.
+        let coordinatorID: ObjectIdentifier
+    }
+
+    // Under this lock an entry's references are loaded only to compare the
+    // cache with one the caller holds, or to return the coordinator, so no
+    // last reference is ever released here. A coordinator's deinit takes the
+    // lock; releasing the last reference to one under it would deadlock.
+    private let entries = OSAllocatedUnfairLock<[ObjectIdentifier: Entry]>(initialState: [:])
+
+    init() {}
+
+    /// Number of entries. Each lasts until its coordinator is released.
+    var entryCount: Int {
+        entries.withLock { $0.count }
+    }
+
+    /// Returns the coordinator shared by every configuration that uses
+    /// `cache`, or a new unshared one when `cache` is absent or a value type.
+    func coordinator(for cache: (any ResponseCache)?) -> ResponseCacheMutationCoordinator {
+        guard let cache, let instance = Self.sharedInstance(of: cache) else {
+            return ResponseCacheMutationCoordinator()
+        }
+        return coordinator(for: instance, key: ObjectIdentifier(instance))
+    }
+
+    /// Returns the coordinator registered for `instance` under `key`, which
+    /// is `ObjectIdentifier(instance)` except in tests that reproduce a new
+    /// cache allocated at a released cache's address.
+    func coordinator(
+        for instance: any ResponseCache & AnyObject,
+        key: ObjectIdentifier
+    ) -> ResponseCacheMutationCoordinator {
+        entries.withLock { entries in
+            // The caller holds `instance`, so loading the cache reference
+            // releases nothing. A cleared reference means the entry belongs
+            // to a released cache that once had this address.
+            if let entry = entries[key], entry.cache === instance, let coordinator = entry.coordinator {
+                return coordinator
+            }
+            let coordinator = ResponseCacheMutationCoordinator(
+                registration: Registration(registry: self, key: key)
+            )
+            entries[key] = Entry(
+                cache: instance,
+                coordinator: coordinator,
+                coordinatorID: ObjectIdentifier(coordinator)
+            )
+            return coordinator
+        }
+    }
+
+    /// Removes the entry for `key` unless a newer coordinator has replaced it.
+    fileprivate func unregister(key: ObjectIdentifier, coordinator: ObjectIdentifier) {
+        entries.withLock { entries in
+            if entries[key]?.coordinatorID == coordinator {
+                entries.removeValue(forKey: key)
+            }
+        }
+    }
+
+    /// Returns `cache` as an object when its dynamic type is a class or an
+    /// actor, and `nil` when it is a value type.
+    ///
+    /// `cache as AnyObject` cannot make this distinction: the cast also
+    /// succeeds for a struct, by boxing it in a new object every time, so the
+    /// box would have no identity a second configuration could find.
+    static func sharedInstance(of cache: any ResponseCache) -> (any ResponseCache & AnyObject)? {
+        guard type(of: cache) is AnyObject.Type else { return nil }
+        return cache as? any ResponseCache & AnyObject
     }
 }

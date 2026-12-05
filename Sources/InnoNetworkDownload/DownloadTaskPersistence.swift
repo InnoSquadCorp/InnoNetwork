@@ -287,31 +287,34 @@ package actor DownloadTaskPersistence {
         to lifecycle: Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
-        try await store.transitionResumeState(
+        try await transitionResumeState(
             id: id,
-            from: expectedLifecycle,
+            fromAny: [expectedLifecycle],
             to: lifecycle,
             resumeData: resumeData
         )
     }
 
+    /// Moves the record to `lifecycle` when its current phase is any of
+    /// `expectedLifecycles`.
+    ///
+    /// The store checks every candidate in one compare-and-set. Trying them
+    /// one write at a time would let another writer move the record between
+    /// two writes — a resumed attempt recorded as active while a pause was
+    /// looking for it, for example — and refuse every candidate even though
+    /// the record was always in one of them.
     package func transitionResumeState(
         id: String,
         fromAny expectedLifecycles: [Record.Lifecycle?],
         to lifecycle: Record.Lifecycle,
         resumeData: Data?
     ) async throws -> Bool {
-        for expectedLifecycle in expectedLifecycles {
-            if try await store.transitionResumeState(
-                id: id,
-                from: expectedLifecycle,
-                to: lifecycle,
-                resumeData: resumeData
-            ) {
-                return true
-            }
-        }
-        return false
+        try await store.transitionResumeState(
+            id: id,
+            fromAny: expectedLifecycles,
+            to: lifecycle,
+            resumeData: resumeData
+        )
     }
 
     /// Makes a retry plan durable in place of an `.active` record or an
@@ -375,6 +378,14 @@ package actor DownloadTaskPersistence {
         try await store.beginCommit(id: id, metadata: metadata)
     }
 
+    /// Records the finished receipt of the commit whose `.committing` record
+    /// carries exactly `metadata`.
+    ///
+    /// A receipt that is already recorded is written again, so a retry of
+    /// the commit establishes its durability when the write that first
+    /// recorded it reported a failure.
+    ///
+    /// - Returns: Whether the record now holds that commit's finished receipt.
     package func finishCommit(
         id: String,
         metadata: CommitMetadata
@@ -387,6 +398,26 @@ package actor DownloadTaskPersistence {
         metadata: CommitMetadata?
     ) async throws -> Bool {
         try await store.abandonCommit(id: id, metadata: metadata)
+    }
+
+    /// Ends the commit whose `.committing` record carries exactly `metadata`
+    /// because its journal is being discarded, as a cancellation does.
+    ///
+    /// The terminal record keeps the metadata and records no outcome. It is
+    /// the tombstone a cancellation leaves: restoration removes it together
+    /// with the residue under the metadata's staging key and reports
+    /// nothing, where an abandoned commit would be reported as failed. A
+    /// finished receipt of the same commit, whose write reported a failure,
+    /// becomes the same tombstone, so restoration no longer reports the
+    /// cancelled task completed, and a tombstone already recorded is written
+    /// again, since its first write may have reported a failure.
+    ///
+    /// - Returns: Whether the record was still that commit's and was ended.
+    package func discardCommit(
+        id: String,
+        metadata: CommitMetadata?
+    ) async throws -> Bool {
+        try await store.discardCommit(id: id, metadata: metadata)
     }
 
     package func acknowledgeCommitOutcome(

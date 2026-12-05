@@ -39,6 +39,10 @@ public struct EncodedCodecMeasurement: Sendable {
 /// Value-semantic HTTP policy inputs. An EncodedRequest stores an immutable snapshot.
 public struct EncodedRequestOptions: Sendable {
     public var headers: HTTPHeaders
+    /// Query items appended to the request URL after any query in the
+    /// configured base URL, which is kept byte for byte. Names and values are
+    /// percent-encoded as Foundation encodes a `URLQueryItem`, except that `+`
+    /// is sent as `%2B`.
     public var queryItems: [URLQueryItem]
     public let logger: any NetworkLogger
     public let requestInterceptors: [any RequestInterceptor]

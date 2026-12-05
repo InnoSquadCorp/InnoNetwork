@@ -345,13 +345,17 @@ error body of an expired signed URL to the destination and published
   `DownloadError.unacceptableStatusCode(_:)`. Nothing is written to the
   destination.
 
-If your server answers a download with a status outside `2xx` on purpose,
-widen the set:
+The set can narrow the default but cannot leave it. The body of a status
+outside `2xx` is an error page, a redirect, or empty, never the requested file,
+so `DownloadManager.init(configuration:)` throws
+`NetworkError.configuration(reason: .invalidRequest(_:))` for an empty set or
+for any status outside `200...299`, before it claims the session identifier or
+opens its store:
 
 ```swift
 let configuration = DownloadConfiguration.advanced(
     sessionIdentifier: "com.example.app.media",
-    transfer: DownloadTransferPack(acceptableStatusCodes: Set(200..<300).union([304]))
+    transfer: DownloadTransferPack(acceptableStatusCodes: [200, 206])
 )
 ```
 
@@ -409,6 +413,23 @@ ended on a status.
 - **Persistence.** A mutation replays the append log only when another writer
   changed it. See
   [the append-log RFC](rfcs/download-append-log-compaction.md#mutation-fast-path-70).
+- **A failed commit can be retried or cancelled.** When the finished file
+  could not be moved to its destination, for example on a full volume, the task
+  fails with `DownloadError.fileSystemError(_:)` and keeps the file. 6.x ignored
+  `retry(_:)` and `cancel(_:)` for such a task and moved the kept file on the
+  next launch. 7.0's `retry(_:)` moves the kept file again without downloading
+  it, and downloads it again only when the kept file is gone. `cancel(_:)`,
+  `cancelAll()` and `cancelAll(matching:)` delete the kept file, so a later
+  launch no longer completes a cancelled download. Moving the file still needs
+  free space for one copy of it.
+- **`retry(_:)` acts only on a failed task.** It does nothing for a task that
+  has not failed, and a second `retry(_:)` of the same task waits for the
+  first and then retries only if the task is still failed.
+- **The inactivity watchdog ignores app suspension.**
+  `DownloadTransferPack(taskInactivityTimeout:)` no longer counts the time by
+  which a suspension of the app delayed its checks, and its first check after
+  a suspension longer than the timeout cancels nothing. Up to half the timeout
+  of a suspension can still count.
 
 ## WebSocket reconnect budget
 
@@ -656,6 +677,57 @@ setting that restores the old behavior, where one exists.
   `NetworkSnapshot` reports `NetworkUnsatisfiedReason.vpnInactive` instead of
   `.unknown`. *Affected:* code that treats `.unknown` specially. *Keep 6.x:*
   not configurable.
+- [ ] **`+` in a query is sent as `%2B`.** Query names and values that
+  InnoNetwork serializes (`URLQueryEncoder` output, a macro `query`,
+  `EndpointBuilder.query(_:)`, `EncodedRequestOptions.queryItems`, and an API
+  key that `RequestSecurity` places in the query) send `+` as `%2B`. 6.x sent
+  it literally, and servers that parse queries with form rules read it as a
+  space, so `+8210…`, a base64 key or `c++` arrived changed. Every other
+  character is encoded as before, and a query in the configured base URL is
+  now sent byte for byte by the client's requests and streams.
+  `InnoNetworkClientTransport` still replaces the base URL's query with the
+  generated request's query, as in 6.x. *Affected:* servers that expected a
+  literal `+`;
+  stored responses for URLs with a `+` miss once after the upgrade. *Keep
+  6.x:* not configurable.
+- [ ] **A trailing `/` on an endpoint path is kept.** `/users/` against
+  `https://api.example.com/v1` is sent to `https://api.example.com/v1/users/`,
+  for requests, streams and `InnoNetworkClientTransport`. 6.x sent it to
+  `…/v1/users`. An empty or `/` path still resolves to the base path.
+  *Affected:* endpoints declared with a trailing `/` against servers that
+  route only the slashless path. *Keep 6.x:* remove the trailing `/` from the
+  path.
+- [ ] **An OAuth renewal is not cancelled with its requests.** When every
+  request waiting for an `OAuthCredentialRefreshing` renewal is cancelled, the
+  renewal keeps running until the provider returns, and a request that arrives
+  meanwhile joins it. 6.x cancelled the provider, which could lose a rotated
+  refresh token before the application stored it. Until it returns, the
+  renewal counts against the limit of 64 renewal groups. *Affected:* providers
+  that relied on cancellation to stop a slow exchange; give them their own
+  timeout. *Keep 6.x:* not configurable.
+- [ ] **Clients that share a cache instance share its mutation fence.**
+  Configurations built separately around the same `InMemoryResponseCache` or
+  `PersistentResponseCache` instance now serialize cache writes per target URI
+  together, so an earlier GET on one client cannot store its response after an
+  unsafe request on another client has invalidated it. 6.x fenced only copies
+  of one configuration. A custom cache that is a value type is still fenced per
+  configuration. *Affected:* apps that share one cache between differently
+  configured clients. *Keep 6.x:* use separate cache instances.
+- [ ] **A finished WebSocket task replays its outcome.** `events(for:)` on a
+  task that has already disconnected or failed yields `.disconnected(_:)` or
+  `.error(_:)` once and finishes, and `addEventListener(for:listener:)`
+  delivers that event once. 6.x returned an empty stream and delivered
+  nothing. A URL rejected by admission inside `connect(url:subprotocols:)` now
+  also reaches the error handler. A consumer that was attached when the task
+  ended still receives the outcome once. *Affected:* code that subscribes after
+  a task ended and treats an empty stream as "nothing happened". *Keep 6.x:*
+  not configurable.
+- [ ] **A download status set outside `2xx` is rejected.**
+  `DownloadManager.init(configuration:)` throws
+  `NetworkError.configuration(reason: .invalidRequest(_:))` when
+  `DownloadTransferPack(acceptableStatusCodes:)` is empty or contains a status
+  outside `200...299`. *Affected:* configurations that widened the set, for
+  example with `304`. *Keep 6.x:* not applicable; the set is new in 7.0.
 
 ## A complete 7.0 call site
 

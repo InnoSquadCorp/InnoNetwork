@@ -162,6 +162,53 @@ private actor TimingOutRenewalProvider: OAuthCredentialRefreshing {
     }
 }
 
+/// A barrier a renewal provider waits on. It ignores cancellation, so the
+/// provider always returns and reports whether its task was cancelled,
+/// instead of being cut short.
+private actor RenewalGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        let ready = waiters
+        waiters.removeAll()
+        for waiter in ready { waiter.resume() }
+    }
+}
+
+/// Records what renewal providers did, so a test observes the provider
+/// itself rather than its waiters, and can wait until some have ended.
+private actor ProviderEndings {
+    enum Ending: Sendable, Equatable {
+        case completed
+        case cancelled
+    }
+
+    private(set) var starts = 0
+    private var endings: [Ending] = []
+    private var waiters: [(count: Int, continuation: CheckedContinuation<[Ending], Never>)] = []
+
+    func start() { starts += 1 }
+
+    func record(_ ending: Ending) {
+        endings.append(ending)
+        let ready = waiters.filter { $0.count <= endings.count }
+        waiters.removeAll { $0.count <= endings.count }
+        for waiter in ready { waiter.continuation.resume(returning: endings) }
+    }
+
+    func wait(for count: Int) async -> [Ending] {
+        if endings.count >= count { return endings }
+        return await withCheckedContinuation { waiters.append((count, $0)) }
+    }
+}
+
 /// An endpoint on the same origin that carries no credential.
 private struct OpenEndpoint: APIDefinition {
     typealias Parameter = EmptyParameter
@@ -339,10 +386,14 @@ struct OAuthCredentialTests {
         #expect(await security.oauthRefreshes.inFlightWaiterCount == 0)
     }
 
-    @Test("all cancelled waiters release their provider; different scopes and identities never join")
+    @Test(
+        "cancelled waiters leave their renewals running; different scopes and identities never join",
+        .timeLimit(.minutes(1))
+    )
     func refreshIsolation() async throws {
         let clock = TestClock()
         let coordinator = OAuthCredentialRefreshCoordinator()
+        let endings = ProviderEndings()
         let selections: [RequestSecurity.Selection] = [
             .init(alternative: 0, realm: "a", principal: "user"),
             .init(alternative: 0, realm: "b", principal: "user"),
@@ -354,7 +405,13 @@ struct OAuthCredentialTests {
                 try await coordinator.refresh(
                     scheme: .oauth2(id: "oauth", scopes: index == 3 ? ["Write"] : ["Read"]), selection: selection
                 ) {
-                    try await clock.sleep(for: .seconds(10))
+                    do {
+                        try await clock.sleep(for: .seconds(10))
+                    } catch {
+                        await endings.record(.cancelled)
+                        throw error
+                    }
+                    await endings.record(Task.isCancelled ? .cancelled : .completed)
                     return .init(value: "token", realm: selection.realm, principal: selection.principal)
                 }
             }
@@ -364,6 +421,7 @@ struct OAuthCredentialTests {
             clock.advance(by: .seconds(10))
         }
         try await waitForWaiters(4, coordinator: coordinator)
+        // Four providers sleep at once, so none of these renewals joined another.
         #expect(await clock.waitForEnqueuedCount(atLeast: 4))
         tasks.forEach { $0.cancel() }
         for task in tasks {
@@ -373,6 +431,73 @@ struct OAuthCredentialTests {
             } catch { #expect(NetworkError.isCancellation(error)) }
         }
         #expect(await coordinator.inFlightWaiterCount == 0)
+        // Cancelling a provider runs its clock cancellation handler before
+        // its last waiter is answered, so had any provider been cancelled,
+        // its sleep would already be gone. All four still sleep, and each
+        // renewal still holds its group.
+        #expect(clock.waiterCount == 4)
+        #expect(await coordinator.inFlightGroupCount == 4)
+        clock.advance(by: .seconds(10))
+        #expect(await endings.wait(for: 4) == Array(repeating: .completed, count: 4))
+        try await waitForGroups(0, coordinator: coordinator)
+    }
+
+    @Test("a renewal that every waiter left is not cancelled and runs to completion", .timeLimit(.minutes(1)))
+    func abandonedRenewalRunsToCompletion() async throws {
+        let coordinator = OAuthCredentialRefreshCoordinator()
+        let release = RenewalGate()
+        let endings = ProviderEndings()
+        let waiters = ["first-exchange", "second-exchange"].map { exchange in
+            startRenewal(coordinator, exchange: exchange, release: release, endings: endings)
+        }
+        try await waitForWaiters(2, coordinator: coordinator)
+        waiters.forEach { $0.cancel() }
+        for waiter in waiters {
+            do {
+                _ = try await waiter.value
+                Issue.record("A cancelled waiter received the renewal")
+            } catch { #expect(NetworkError.isCancellation(error)) }
+        }
+        #expect(await coordinator.inFlightWaiterCount == 0)
+        // The renewal keeps its group while its provider runs.
+        #expect(await coordinator.inFlightGroupCount == 1)
+        await release.open()
+        // The provider ran once and returned on its own, never cancelled.
+        #expect(await endings.wait(for: 1) == [.completed])
+        #expect(await endings.starts == 1)
+        // No waiter is left, so the result is dropped and the group released.
+        try await waitForGroups(0, coordinator: coordinator)
+    }
+
+    @Test(
+        "a request that arrives after every waiter left joins the running renewal",
+        .timeLimit(.minutes(1))
+    )
+    func lateRequestJoinsAbandonedRenewal() async throws {
+        let coordinator = OAuthCredentialRefreshCoordinator()
+        let release = RenewalGate()
+        let endings = ProviderEndings()
+        let first = startRenewal(coordinator, exchange: "first-exchange", release: release, endings: endings)
+        try await waitForWaiters(1, coordinator: coordinator)
+        first.cancel()
+        do {
+            _ = try await first.value
+            Issue.record("The cancelled waiter received the renewal")
+        } catch { #expect(NetworkError.isCancellation(error)) }
+        #expect(await coordinator.inFlightGroupCount == 1)
+
+        // Every earlier waiter has left, and the provider has not finished.
+        let late = startRenewal(coordinator, exchange: "second-exchange", release: release, endings: endings)
+        try await waitForWaiters(1, coordinator: coordinator)
+        await release.open()
+        let credential = try await late.value
+
+        // The late request received the running exchange's result instead of
+        // starting a second exchange with the same refresh token.
+        #expect(credential.value == "first-exchange")
+        #expect(await endings.starts == 1)
+        #expect(await endings.wait(for: 1) == [.completed])
+        #expect(await coordinator.inFlightGroupCount == 0)
     }
 
     @Test("challenge parsing ignores quoted tricks, duplicates and combined challenges")
@@ -550,7 +675,11 @@ struct OAuthCredentialTests {
         #expect(await provider.refreshes == 2)
     }
 
-    @Test("renewal groups and waiters are bounded", arguments: [true, false])
+    @Test(
+        "renewal groups and waiters are bounded; a renewal its waiters left keeps its group",
+        .timeLimit(.minutes(1)),
+        arguments: [true, false]
+    )
     func refreshBounds(_ separateGroups: Bool) async throws {
         let clock = TestClock()
         let coordinator = OAuthCredentialRefreshCoordinator()
@@ -570,21 +699,26 @@ struct OAuthCredentialTests {
             clock.advance(by: .seconds(100))
         }
         try await waitForWaiters(count, coordinator: coordinator)
-        do {
-            _ = try await coordinator.refresh(
-                scheme: scheme,
-                selection: .init(alternative: 0, realm: "tenant", principal: separateGroups ? "overflow" : "user")
-            ) {
-                Issue.record("Over-budget provider must not start")
-                return .init(value: "token", realm: "tenant", principal: "user")
-            }
-            Issue.record("Over-budget renewal succeeded")
-        } catch {
-            #expect((error as? NetworkError)?.credentialFailure == .refreshFailed)
-        }
+        await expectRefusedRenewal(coordinator, principal: separateGroups ? "overflow" : "user")
         tasks.forEach { $0.cancel() }
         for task in tasks { _ = await task.result }
         #expect(await coordinator.inFlightWaiterCount == 0)
+
+        // Every waiter left, but each provider still runs and keeps its
+        // group, so another group is still refused until one returns.
+        #expect(await coordinator.inFlightGroupCount == (separateGroups ? 64 : 1))
+        if separateGroups {
+            await expectRefusedRenewal(coordinator, principal: "overflow")
+        }
+        #expect(await clock.waitForEnqueuedCount(atLeast: separateGroups ? 64 : 1))
+        clock.advance(by: .seconds(100))
+        try await waitForGroups(0, coordinator: coordinator)
+        let admitted = try await coordinator.refresh(
+            scheme: scheme, selection: .init(alternative: 0, realm: "tenant", principal: "overflow")
+        ) {
+            .init(value: "admitted", realm: "tenant", principal: "overflow")
+        }
+        #expect(admitted.value == "admitted")
     }
 
     @Test("invalid scope and colliding bearer contracts fail at construction")
@@ -606,6 +740,47 @@ struct OAuthCredentialTests {
         while await coordinator.inFlightWaiterCount < count {
             try #require(ContinuousClock.now < deadline, "Refresh waiters did not register")
             try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    private func waitForGroups(_ count: Int, coordinator: OAuthCredentialRefreshCoordinator) async throws {
+        let deadline = ContinuousClock.now.advanced(by: TestWaitBudget.upperBound(.seconds(5)))
+        while await coordinator.inFlightGroupCount > count {
+            try #require(ContinuousClock.now < deadline, "Finished renewals did not release their groups")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    /// Starts a renewal for one fixed group whose provider records itself in
+    /// `endings` and returns `exchange` once `release` opens.
+    private func startRenewal(
+        _ coordinator: OAuthCredentialRefreshCoordinator,
+        exchange: String,
+        release: RenewalGate,
+        endings: ProviderEndings
+    ) -> Task<RequestSecurity.Credential, any Error> {
+        let selection = RequestSecurity.Selection(alternative: 0, realm: "tenant", principal: "user")
+        return Task {
+            try await coordinator.refresh(scheme: scheme, selection: selection) {
+                await endings.start()
+                await release.wait()
+                await endings.record(Task.isCancelled ? .cancelled : .completed)
+                return .init(value: exchange, realm: selection.realm, principal: selection.principal)
+            }
+        }
+    }
+
+    private func expectRefusedRenewal(_ coordinator: OAuthCredentialRefreshCoordinator, principal: String) async {
+        do {
+            _ = try await coordinator.refresh(
+                scheme: scheme, selection: .init(alternative: 0, realm: "tenant", principal: principal)
+            ) {
+                Issue.record("Over-budget provider must not start")
+                return .init(value: "token", realm: "tenant", principal: principal)
+            }
+            Issue.record("Over-budget renewal succeeded")
+        } catch {
+            #expect((error as? NetworkError)?.credentialFailure == .refreshFailed)
         }
     }
 }

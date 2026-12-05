@@ -248,6 +248,12 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
     }
 
+    /// Visible for tests: how many destructive lifecycle claims for `taskID`
+    /// wait for a stage in progress.
+    package func destructiveWaiterCount(taskID: String) -> Int {
+        state.withLock { $0.destructiveWaiters[taskID]?.count ?? 0 }
+    }
+
     private static func hasStagingAttempt(taskID: String, state: State) -> Bool {
         state.phases.contains { key, phase in
             key.taskID == taskID && phase == .staging

@@ -65,15 +65,20 @@ for await event in await manager.events(for: task) {
 }
 ```
 
-If a server answers a download with a status outside `2xx` on purpose, widen
-the set:
+The set can narrow the default, for example to accept only `200` and the
+`206` of a resumed transfer:
 
 ```swift
 let configuration = DownloadConfiguration.advanced(
     sessionIdentifier: "com.example.app.media",
-    transfer: DownloadTransferPack(acceptableStatusCodes: Set(200..<300).union([304]))
+    transfer: DownloadTransferPack(acceptableStatusCodes: [200, 206])
 )
 ```
+
+It cannot widen it. The body of a status outside `2xx` is an error page, a
+redirect, or empty, never the requested file, so creating a
+``DownloadManager`` with an empty set or with any status outside `200...299`
+throws `NetworkError.configuration(reason: .invalidRequest(_:))`.
 
 An automatic retry continues from the resume data of the failed attempt
 instead of restarting from byte 0, and falls back to a fresh request when the
@@ -90,6 +95,24 @@ request agree on what counts as offline. The connectivity failures are the
 `internationalRoamingOff`, and `callIsActive`. `cannotConnectToHost` is a
 connection timeout, not a connectivity failure, so a retry after it goes
 straight to backoff.
+
+### When the file cannot be moved to its destination
+
+A finished transfer is kept in the manager's completion journal until it has
+been moved to the destination. When the move fails — the volume is full, or
+the destination folder is gone — the task fails with
+``DownloadError/fileSystemError(_:)`` and the journal keeps the file:
+
+- ``DownloadManager/retry(_:)`` moves the kept file again without downloading
+  it. Fix the cause first: a move that fails again keeps the file for another
+  retry. Only a kept file that can no longer be moved, such as one the system
+  purged from the caches directory, is downloaded again.
+- ``DownloadManager/cancel(_:)``, ``DownloadManager/cancelAll()``, and
+  ``DownloadManager/cancelAll(matching:)`` delete the kept file.
+- When neither happens, the next launch moves the kept file again.
+
+The move copies the file next to the destination before it removes the kept
+one, so it needs free space for a second copy of the file while it runs.
 
 ## Topics
 

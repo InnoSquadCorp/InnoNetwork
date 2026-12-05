@@ -91,12 +91,17 @@ public actor DownloadManager {
     ///
     /// - Parameter configuration: Session, retry, event, and persistence
     ///   settings for this download domain.
-    /// - Throws: ``DownloadManagerError/duplicateSessionIdentifier(_:)`` if
+    /// - Throws: `NetworkError.configuration(reason: .invalidRequest(_:))` if
+    ///   the configuration's acceptable status codes are empty or include a
+    ///   status outside `200...299`;
+    ///   ``DownloadManagerError/duplicateSessionIdentifier(_:)`` if
     ///   another live manager has already claimed the same session identifier,
     ///   or the underlying persistence directory cannot be created, locked,
     ///   or read. Transient access failures preserve existing state so a later
     ///   initialization attempt can restore it.
     public init(configuration: DownloadConfiguration = .safeDefaults()) throws {
+        // Reject the configuration before the persistence store is opened.
+        try Self.validate(configuration)
         try self.init(
             configuration: configuration,
             persistence: try DownloadTaskPersistence(
@@ -113,6 +118,7 @@ public actor DownloadManager {
         persistence: DownloadTaskPersistence,
         clock: any InnoNetworkClock = SystemClock()
     ) throws {
+        try Self.validate(configuration)
         // Claim the session identifier before constructing the URLSession so a
         // duplicate-identifier failure cannot leak a delegate-attached session
         // (its deinit would otherwise outlive the throwing init).
@@ -167,6 +173,7 @@ public actor DownloadManager {
         registersSessionIdentifier: Bool = true,
         clock: any InnoNetworkClock = SystemClock()
     ) throws {
+        try Self.validate(configuration)
         let completionStager =
             completionStager
             ?? DownloadCompletionStager(
@@ -400,6 +407,26 @@ public actor DownloadManager {
         }
     }
 
+    /// Retries a failed download.
+    ///
+    /// When the transfer itself failed, the retry starts a new transfer of
+    /// the task's URL with a fresh retry budget, as a new
+    /// ``DownloadTask/generation``.
+    ///
+    /// When the transfer finished but moving the file to the destination
+    /// failed, the task failed with ``DownloadError/fileSystemError(_:)`` and
+    /// the downloaded file stays in the manager's completion journal. The
+    /// retry then installs that file again without downloading it: the task
+    /// becomes a new generation in ``DownloadState/downloading`` and ends
+    /// ``DownloadState/completed``, or ``DownloadState/failed`` with the file
+    /// kept for another retry when the destination is still unusable. Fix
+    /// the cause first, for example by freeing storage. Only when the kept
+    /// file can no longer be installed — it is missing or no longer matches
+    /// its record — is it discarded and the file downloaded again.
+    ///
+    /// Tasks that did not fail, and failed tasks that were cancelled, are
+    /// left as they are. A retry while another retry of the same task runs
+    /// waits for it first.
     public func retry(_ task: DownloadTask) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
@@ -407,7 +434,27 @@ public actor DownloadManager {
         guard await runtimeRegistry.owns(task) else { return }
         await waitForRestoreFailureDrain(taskID: task.id)
         await task.waitForFailureFinalization()
-        guard await claimDestructiveLifecycle(taskID: task.id) else { return }
+        // Only a failed task is retried, by one retry at a time. The
+        // destructive claim closes completion admission for every attempt of
+        // the task, so a claim for a running attempt, or for the attempt a
+        // concurrent retry just opened, would refuse its finished file.
+        // A retry that meets another waits for it and judges the task again.
+        guard await task.claimManualRetry() else { return }
+        await retryClaimedTask(task)
+        await task.releaseManualRetry()
+    }
+
+    /// The rest of ``retry(_:)`` once the task's retry is claimed.
+    private func retryClaimedTask(_ task: DownloadTask) async {
+        if !(await claimDestructiveLifecycle(taskID: task.id)) {
+            // A completion journal owns the task. The journal of a failed
+            // commit is installed again; one that can never be installed is
+            // discarded so the transfer can run again.
+            guard await retryDeferredCommit(task) == .journalDiscarded,
+                await task.state == .failed,
+                await claimDestructiveLifecycle(taskID: task.id)
+            else { return }
+        }
         await task.endRestoredSuccessAdmission()
         managerState.provisionalBackgroundRestoreFailureIDs.remove(task.id)
         managerState.pendingRestoreFailures.remove(task.id)
@@ -558,6 +605,20 @@ public actor DownloadManager {
         // bounded teardown latency should call `shutdown()` explicitly so the
         // session identifier is released before this fallback runs.
         session.finishTasksAndInvalidate()
+    }
+
+    /// Rejects a configuration the manager cannot honour, before anything
+    /// is claimed or opened.
+    static func validate(_ configuration: DownloadConfiguration) throws {
+        let statusCodes = configuration.acceptableStatusCodes
+        guard !statusCodes.isEmpty, statusCodes.allSatisfy({ (200...299).contains($0) }) else {
+            let listed = statusCodes.sorted().map(String.init).joined(separator: ", ")
+            throw NetworkError.configuration(
+                reason: .invalidRequest(
+                    "DownloadTransferPack acceptableStatusCodes must be a non-empty subset of 200...299; got [\(listed)]."
+                )
+            )
+        }
     }
 
     private static func registerSessionIdentifier(_ identifier: String) throws {

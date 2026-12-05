@@ -120,12 +120,14 @@ that had not passed admission are rejected. For each terminal task, the owner
 then performs this sequence:
 
 1. cancel or detach runtime URL tasks, timers, and loops;
-2. snapshot the matching manager callbacks and publish the final terminal
+2. close event-consumer registration for the task and wait for registrations
+   that are already in flight;
+3. snapshot the matching manager callbacks and publish the final terminal
    event;
-3. wait for that event to be enqueued, close the task event partition, and
+4. wait for that event to be enqueued, close the task event partition, and
    remove the task from the runtime registry;
-4. release the task lifecycle gate; and
-5. invoke the snapshotted manager callbacks.
+5. release the task lifecycle gate; and
+6. invoke the snapshotted manager callbacks.
 
 An external ``WebSocketManager/shutdown()`` call waits for already-admitted
 manager callbacks to return. Task listeners and `AsyncStream` consumers retain
@@ -147,6 +149,41 @@ partially cancel close-handshake or reconnect runtime state that is still owned
 by the terminal path. Once a task is already `disconnected` or `failed`, late
 close/error callbacks are also reduced to `ignoreStaleCallback` and cannot
 reschedule reconnect or consume reconnect-attempt budget.
+
+### Observing a task that already finished
+
+Until shutdown begins, every consumer that the owning manager admits sees a
+task's terminal outcome exactly once, whether it was attached before the end
+or subscribes afterwards. The reducer sets the terminal state before the
+terminal publication, and step 2 above lets every registration that is
+already in flight join the partition before that publication. A consumer that
+arrives later finds the terminal state and receives a replay instead of
+joining the retiring partition:
+
+- ``WebSocketManager/events(for:)`` returns a stream that yields the terminal
+  outcome once and then finishes.
+- A module-owned event listener receives the outcome once, asynchronously, and
+  is never attached to the partition.
+
+The replayed event is derived from the task's final state and error, so it
+matches the live publication: `.error(error)` for `failed` and
+`.disconnected(error)` for `disconnected`. Every terminal transition in the
+reducer publishes exactly one such event, including the reconnect-exhausted
+and manager-shutdown failures. Earlier nonterminal events, such as the
+`.disconnected` that preceded a reconnect attempt, are not replayed. A replay
+reaches only the consumer that asked for it, so a consumer that was attached
+when the task ended never receives the outcome a second time.
+
+This makes failures that finish a task inside
+``WebSocketManager/connect(url:subprotocols:)`` observable after it returns:
+a URL rejected by the admission policy, and `permessageDeflateEnabled` on the
+URLSession transport. Both also reach ``WebSocketManager/setOnErrorHandler(_:)``
+once, from the terminal transition. A replay never invokes the
+`setOn...Handler` callbacks again.
+
+A task owned by another manager is not replayed, and every observation call
+made after ``WebSocketManager/shutdown()`` began returns a finished stream
+without events, as before.
 
 The detailed task owner/cancel table is in
 [Task Ownership](TaskOwnership.md). The most important WebSocket-specific rule

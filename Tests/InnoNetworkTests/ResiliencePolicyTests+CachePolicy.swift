@@ -627,6 +627,51 @@ extension ResiliencePolicyTests {
         #expect(await session.requestCount == 3)
     }
 
+    @Test("Separately built configurations that share one cache instance also share its mutation fence")
+    func separateConfigurationsSharingOneCacheShareTheMutationFence() async throws {
+        let cache = InMemoryResponseCache()
+        let stale = ResilienceUser(id: 1, name: "pre-mutation")
+        let fresh = ResilienceUser(id: 1, name: "post-mutation")
+        // The reader's first GET waits in transport until the writer's POST
+        // has invalidated the target URI. The reader never sends a mutation.
+        let readSession = try ResilienceMutationRaceURLSession(
+            staleGET: resilienceQueuedResponse(statusCode: 200, body: stale),
+            mutation: resilienceQueuedResponse(statusCode: 500),
+            freshGET: resilienceQueuedResponse(statusCode: 200, body: fresh)
+        )
+        let writeSession = MockURLSession()
+        try writeSession.setMockJSON(ResilienceUser(id: 1, name: "mutation-result"))
+        let readClient = DefaultNetworkClient(
+            configuration: resilienceMakeLocalizedCacheConfiguration(
+                responseCachePolicy: .cacheFirst(maxAge: .seconds(60)),
+                responseCache: cache
+            ),
+            session: readSession
+        )
+        // A configuration built on its own, with its own authentication,
+        // around the same cache instance.
+        let writeClient = DefaultNetworkClient(
+            configuration: resilienceMakeLocalizedCacheConfiguration(
+                responseCachePolicy: .cacheFirst(maxAge: .seconds(60)),
+                responseCache: cache,
+                requestInterceptors: [ResilienceStaticAuthorizationInterceptor(token: "writer")]
+            ),
+            session: writeSession
+        )
+
+        let oldGET = Task { try await readClient.request(ResilienceGetRequest()) }
+        await readSession.waitUntilFirstGETStarted()
+        _ = try await writeClient.request(ResilienceMutationRequest(method: .post))
+        await readSession.releaseFirstGET()
+
+        #expect(try await oldGET.value == stale)
+        // The GET sent before the POST did not store its body after it.
+        #expect(await cache.get(resilienceUserCacheKey()) == nil)
+        #expect(try await readClient.request(ResilienceGetRequest()) == fresh)
+        #expect(await readSession.requestCount == 2)
+        #expect(writeSession.capturedRequestsInOrder.map(\.httpMethod) == ["POST"])
+    }
+
     @Test("Vary wildcard invalidates a previously stored representation")
     func varyWildcardInvalidatesExistingEntry() async throws {
         let cache = InMemoryResponseCache()
