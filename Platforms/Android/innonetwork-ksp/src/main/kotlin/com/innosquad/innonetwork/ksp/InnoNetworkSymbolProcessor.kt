@@ -1,5 +1,7 @@
 package com.innosquad.innonetwork.ksp
 
+import com.google.devtools.ksp.ApiFeatures
+import com.google.devtools.ksp.buildApiFeatures
 import com.google.devtools.ksp.getDeclaredProperties
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Dependencies
@@ -22,12 +24,19 @@ internal class InnoNetworkSymbolProcessor(
 ) : SymbolProcessor {
     private val generatedTypes: MutableSet<String> = mutableSetOf()
 
+    // KSP reads this one object for every interaction with this processor. Both features
+    // stay off, exactly as validate(enableNewFeatures = false) configured them.
+    override val apiFeatures: ApiFeatures = buildApiFeatures {
+        enableBackingFields = false
+        enableContextParameters = false
+    }
+
     override fun process(resolver: Resolver): List<KSAnnotated> {
         val symbols = resolver.getSymbolsWithAnnotation(ENDPOINT_ANNOTATION).toList()
-        val deferred = symbols.filterNot { it.validate(enableNewFeatures = false) }
+        val deferred = symbols.filterNot { it.validate(apiFeatures = apiFeatures) }
 
         symbols.asSequence()
-            .filter { it.validate(enableNewFeatures = false) }
+            .filter { it.validate(apiFeatures = apiFeatures) }
             .forEach { symbol ->
                 val declaration = symbol as? KSClassDeclaration
                 if (declaration == null) {
