@@ -4,6 +4,12 @@
 
 InnoNetwork は Apple プラットフォーム向けの型安全な非同期 Swift ネットワークライブラリです。明示的な endpoint 構造体、`@APIDefinition`、`DefaultNetworkClient.request` から始められます。すべての追加製品を事前にリンクする必要はありません。
 
+- **ビルド時に検査される型付き endpoint。** 明示的な endpoint `struct` が入力と `APIResponse` を持ち、`@APIDefinition` がプロトコル実装を導出して、method・path・payload・response・auth の宣言が不完全ならビルドを失敗させます。
+- **使う分だけ取り込む。** Download、Upload、WebSocket、永続キャッシュ、OpenAPI、AWS 署名、ピンニングはそれぞれ任意のプロダクトで、多くのアプリは `InnoNetwork` だけを import します。
+- **Swift 6 の並行性を前提に設計。** Swift 6 言語モード、actor で隔離した共有状態、毎晩の Thread Sanitizer 実行。
+- **Android と Web にも対応。** Android（OkHttp）と Web/React の 1.0.0 リリース候補ソースは [`Platforms`](Platforms/README.md) にあります。
+- **コーディングエージェント対応。** 同梱の [Claude Code・Codex スキル](skills/README.md) がエージェントに現在の API を伝えます。
+
 > **このブランチの 7.0 ドラフト。** このブランチには未リリースの 7.0 ドラフトが含まれています。現行リリースは引き続き 6.1.1 で、この README が説明するのも 6.1.1 です。ドラフトの破壊的変更は [7.0 移行ガイド](docs/Migration-7.0.0.md) を参照してください。
 
 ## 要件とインストール

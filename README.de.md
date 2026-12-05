@@ -4,6 +4,12 @@
 
 InnoNetwork ist eine typsichere asynchrone Swift-Netzwerkbibliothek für Apple-Plattformen. Beginne mit einer expliziten Endpoint-Struktur, `@APIDefinition` und `DefaultNetworkClient.request`. Optionale Produkte müssen nicht vorsorglich eingebunden werden.
 
+- **Typisierte Endpoints, beim Build geprüft.** Ein expliziter Endpoint-`struct` besitzt Eingaben und `APIResponse`; `@APIDefinition` leitet die Protokollanforderungen ab und lässt den Build fehlschlagen, wenn Methoden-, Pfad-, Payload-, Response- oder Auth-Deklarationen unvollständig sind.
+- **Nur zahlen, was genutzt wird.** Download, Upload, WebSocket, persistenter Cache, OpenAPI, AWS-Signierung und Pinning sind separate optionale Produkte; die meisten Apps importieren nur `InnoNetwork`.
+- **Für Swift-6-Nebenläufigkeit gebaut.** Swift-6-Sprachmodus, in Actors isolierter gemeinsamer Zustand und nächtliche Thread-Sanitizer-Läufe.
+- **Auch Android und Web.** Release-Candidate-Quellen 1.0.0 für Android (OkHttp) und Web/React liegen unter [`Platforms`](Platforms/README.md).
+- **Bereit für Coding-Agents.** Ein mitgelieferter [Skill für Claude Code und Codex](skills/README.md) vermittelt Agents die aktuelle API.
+
 > **7.0-Entwurf auf diesem Branch.** Dieser Branch enthält einen unveröffentlichten 7.0-Entwurf. 6.1.1 bleibt die aktuelle Version, und dieses README beschreibt 6.1.1. Die inkompatiblen Änderungen des Entwurfs stehen im [Migrationsleitfaden für 7.0](docs/Migration-7.0.0.md).
 
 ## Voraussetzungen und Installation
