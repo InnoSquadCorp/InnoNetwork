@@ -430,7 +430,13 @@ private enum InnoNetworkBenchmarks {
         // this increases observation time without changing the 20% guard.
         let guardedEventIterations = options.quick ? 300_000 : 1_000_000
         let persistenceIterations = options.quick ? 300 : 3_000
-        let restoreIterations = options.quick ? 1_000 : 2_000
+        // Each restore yields the CPU several times (actor hop, flock, file
+        // syscalls), so a short sample is sensitive to runner contention:
+        // 1,000 restores lasted about 2 seconds on hosted runners and varied
+        // about 18% between back-to-back samples of one binary. A longer
+        // sample averages more contention bursts. The same-runner script
+        // copies this harness to both revisions; the 20% guard is unchanged.
+        let restoreIterations = options.quick ? 4_000 : 8_000
         let cacheIterations = options.quick ? 10_000_000 : 20_000_000
         let reconnectIterations = 20_000
         let sendQueueIterations = options.quick ? 10_000_000 : 20_000_000

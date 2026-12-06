@@ -2,6 +2,39 @@
 
 Record the reason every time `default.json` changes.
 
+## 7.0.0 candidate — longer restore observation
+
+- Date: 2026-12-06
+- Failure: between 2026-11-06, when the confirmation round landed, and
+  2026-12-06, 5 of 105 `Release Candidate / Validate Release` jobs failed the
+  guard on code that could not reach the measured path. Four were
+  `persistence/download-persistence-restore`. In two of them every primary
+  pair was beyond the limit (runs `42757326319` and `47529109998`). The other
+  two were re-judged on seven pairs (runs `42696246458` and `46372073716`).
+  `Run Benchmarks` failed 0 of 93 jobs in the same period.
+- Diagnosis: over 151 Validate Release runs since 2026-10-20, restore measured
+  a median of -1.3% against `a4aaaba`, so it has no headroom. Back-to-back
+  samples of one binary varied by about 18%. Its base/head pairs varied by
+  about the same amount, so pairing removed little of the noise. Since
+  `a4aaaba` the restore path gained two `fstatat` calls per open and an
+  overflow check per replayed event. Local interleaved runs measured current
+  main 1.4% faster than `a4aaaba`, with a pair spread under 2%. While another
+  build loaded the same host, the local pair spread rose to 29-52%. Each
+  restore yields the CPU several times (actor hop, flock, file syscalls), so
+  runner contention is the likely source. These observations do not profile a
+  hosted failure.
+- Change: quick samples now run 4,000 restores (full: 8,000) instead of 1,000
+  (2,000). The hosted sample grows from about 2 seconds to about 9 seconds.
+  Both revisions still use the candidate harness, three interleaved pairs, the
+  fixed confirmation round, and the unchanged 20% guard. No baseline SHA,
+  absolute floor, or guarded inventory was reset.
+- Cost: about 7 seconds per runtime sample on Validate Release and about 11 on
+  Run Benchmarks, or 40-160 seconds per job including a confirmation round.
+- Validation: the longer sample is expected to reduce restore's false failures,
+  not remove them. Pairs in one job share a job-wide head/base effect that more
+  iterations cannot average. Re-check restore's false-failure rate per
+  Validate Release job on the hosted runs after this change.
+
 ## 6.0.0 candidate — longer single-listener observation
 
 - Date: 2026-09-28
