@@ -37,64 +37,72 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
         fileOperations: FileOperations = .live,
         fsync: @escaping @Sendable (Int32) -> Int32 = Darwin.fsync
     ) throws {
-        let baseDirectory = baseDirectoryURL ?? Self.defaultBaseDirectory(fileManager: fileManager)
-        let sessionStorageComponent = DownloadSessionStorageKey.component(for: sessionIdentifier)
-        let anchoredDirectory = try Self.openAnchoredSessionDirectory(
-            baseDirectoryURL: baseDirectory,
-            sessionStorageComponent: sessionStorageComponent,
-            fileManager: fileManager,
-            operations: fileOperations
-        )
-        let initialState: StoreState
-        let initialFingerprint: DiskFingerprint?
-        do {
-            let lockDescriptor = try Self.acquireDirectoryLockBlocking(
-                directoryDescriptor: anchoredDirectory.descriptor,
-                timeout: 10
-            )
-            defer { Self.releaseDirectoryLock(lockDescriptor) }
-            initialState = try Self.loadState(
-                directoryDescriptor: anchoredDirectory.descriptor,
-                checkpointDataReader: checkpointDataReader,
-                logFileHandleFactory: logFileHandleFactory,
-                operations: fileOperations,
-                fsync: fsync
-            )
-            // Captured under the lock, after the load (which may quarantine
-            // a corrupt file). Reapplying storage protection below can move
-            // the status-change time; that only costs one extra replay.
-            initialFingerprint = Self.captureDiskFingerprint(
-                directoryDescriptor: anchoredDirectory.descriptor
-            )
-        } catch {
-            close(anchoredDirectory.descriptor)
-            throw error
-        }
+        // Opening resolves the base directory and replays the files through
+        // Foundation calls that autorelease their results, such as the data of
+        // every log chunk read. A caller in an async context drains its pool
+        // only when its job ends, so drain them before returning.
+        let opened: (descriptor: Int32, state: StoreState, fingerprint: DiskFingerprint?) =
+            try autoreleasepool {
+                let baseDirectory = baseDirectoryURL ?? Self.defaultBaseDirectory(fileManager: fileManager)
+                let sessionStorageComponent = DownloadSessionStorageKey.component(for: sessionIdentifier)
+                let anchoredDirectory = try Self.openAnchoredSessionDirectory(
+                    baseDirectoryURL: baseDirectory,
+                    sessionStorageComponent: sessionStorageComponent,
+                    fileManager: fileManager,
+                    operations: fileOperations
+                )
+                let initialState: StoreState
+                let initialFingerprint: DiskFingerprint?
+                do {
+                    let lockDescriptor = try Self.acquireDirectoryLockBlocking(
+                        directoryDescriptor: anchoredDirectory.descriptor,
+                        timeout: 10
+                    )
+                    defer { Self.releaseDirectoryLock(lockDescriptor) }
+                    initialState = try Self.loadState(
+                        directoryDescriptor: anchoredDirectory.descriptor,
+                        checkpointDataReader: checkpointDataReader,
+                        logFileHandleFactory: logFileHandleFactory,
+                        operations: fileOperations,
+                        fsync: fsync
+                    )
+                    // Captured under the lock, after the load (which may quarantine
+                    // a corrupt file). Reapplying storage protection below can move
+                    // the status-change time; that only costs one extra replay.
+                    initialFingerprint = Self.captureDiskFingerprint(
+                        directoryDescriptor: anchoredDirectory.descriptor
+                    )
+                } catch {
+                    close(anchoredDirectory.descriptor)
+                    throw error
+                }
 
-        // Resource attributes can be stripped by restores or external file
-        // management. Reapply them whenever the store reopens, including when
-        // no mutation follows this initialization.
-        for name in [Self.checkpointName, Self.logName, Self.lockName] {
-            guard
-                let descriptor = try? Self.openRegularFile(
-                    directoryDescriptor: anchoredDirectory.descriptor,
-                    name: name,
-                    flags: O_RDONLY
-                ).descriptor
-            else { continue }
-            defer { close(descriptor) }
-            DownloadOwnedStorageProtection.apply(toFileDescriptor: descriptor)
-        }
+                // Resource attributes can be stripped by restores or external file
+                // management. Reapply them whenever the store reopens, including when
+                // no mutation follows this initialization.
+                for name in [Self.checkpointName, Self.logName, Self.lockName] {
+                    guard
+                        let descriptor = try? Self.openRegularFile(
+                            directoryDescriptor: anchoredDirectory.descriptor,
+                            name: name,
+                            flags: O_RDONLY
+                        ).descriptor
+                    else { continue }
+                    defer { close(descriptor) }
+                    DownloadOwnedStorageProtection.apply(toFileDescriptor: descriptor)
+                }
+                return (anchoredDirectory.descriptor, initialState, initialFingerprint)
+            }
 
-        self.directoryDescriptor = anchoredDirectory.descriptor
+        self.directoryDescriptor = opened.descriptor
         self.fsyncPolicy = fsyncPolicy
         self.compactionPolicy = compactionPolicy
         self.checkpointDataReader = checkpointDataReader
         self.logFileHandleFactory = logFileHandleFactory
         self.fileOperations = fileOperations
         self.fsync = fsync
-        self.state = initialState
-        self.diskFingerprint = initialFingerprint
+        self.state = opened.state
+        self.diskFingerprint = opened.fingerprint
     }
 
     deinit {
@@ -779,121 +787,128 @@ package actor AppendLogDownloadTaskStore: DownloadTaskStore {
         )
         let descriptor = try await Self.awaitDirectoryLock(descriptor: descriptorRaw, timeout: 10)
         defer { Self.releaseDirectoryLock(descriptor) }
-        // Replaying the checkpoint and the whole log costs time proportional
-        // to the number of logged events, so doing it before every mutation
-        // makes a run of N mutations quadratic. The replay is needed only
-        // when another writer touched the files since this store last read
-        // or wrote them; the fingerprint, compared under the lock, tells.
-        var diskState: StoreState
-        if let observed = Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor),
-            observed == diskFingerprint
-        {
-            diskState = state
-        } else {
-            diskState = try Self.loadState(
-                directoryDescriptor: directoryDescriptor,
-                checkpointDataReader: checkpointDataReader,
-                logFileHandleFactory: logFileHandleFactory,
-                operations: fileOperations,
-                fsync: fsync
-            )
-        }
-
-        let originalState = diskState
-        // Transforms number their batch relative to zero; assign durable
-        // sequence numbers only after checking capacity for the whole batch.
-        diskState.nextSequence = 0
-        var events = transform(&diskState)
-        diskState.nextSequence = originalState.nextSequence
-        guard !events.isEmpty else {
-            state = diskState
-            diskFingerprint = Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor)
-            return
-        }
-
-        let advancement = diskState.nextSequence.addingReportingOverflow(Int64(events.count))
-        if advancement.overflow {
-            // A valid last sequence can exhaust the range on the next write.
-            // Durably checkpoint the OLD state before resetting its log; a
-            // failure at either step leaves an authoritative recoverable copy.
-            try Self.writeCheckpoint(
-                records: originalState.records, urlToID: originalState.urlToID,
-                directoryDescriptor: directoryDescriptor, operations: fileOperations,
-                fsyncPolicy: .always, fsync: fsync)
-            try Self.resetLog(directoryDescriptor: directoryDescriptor, operations: fileOperations)
-            diskState.nextSequence = 0
-            diskState.logEventCount = 0
-            diskState.logSize = 0
-            diskState.tombstoneCount -= originalState.tombstoneCount
-        }
-        for index in events.indices {
-            events[index].sequence = diskState.nextSequence + Int64(index)
-        }
-
-        try Self.append(
-            events: events,
-            directoryDescriptor: directoryDescriptor,
-            fsyncPolicy: effectiveFsyncPolicy,
-            fsync: fsync
-        )
-        // The events are in the log, so the mutation has happened: a replay
-        // of the files reproduces it. Nothing below may report it as failed.
-        diskState.logEventCount += events.count
-        diskState.nextSequence += Int64(events.count)
-        var replaysFilesOnNextMutation = false
-        do {
-            diskState.logSize = try Self.fileSize(
-                directoryDescriptor: directoryDescriptor,
-                name: Self.logName
-            )
-        } catch {
-            // Unmeasured: the next mutation replays the files and measures.
-            replaysFilesOnNextMutation = true
-        }
-
-        if Self.shouldCompact(state: diskState, policy: compactionPolicy) {
-            do {
-                try Self.writeCheckpoint(
-                    records: diskState.records,
-                    urlToID: diskState.urlToID,
+        // The work under the lock autoreleases Foundation objects: a replay
+        // reads the log as autoreleased data, and a compaction autoreleases
+        // strings while it orders and encodes the records, resume data
+        // included. A task that awaits this uncontended actor in a loop stays
+        // in one job, which is when its pool drains, so drain them per mutation.
+        try autoreleasepool {
+            // Replaying the checkpoint and the whole log costs time proportional
+            // to the number of logged events, so doing it before every mutation
+            // makes a run of N mutations quadratic. The replay is needed only
+            // when another writer touched the files since this store last read
+            // or wrote them; the fingerprint, compared under the lock, tells.
+            var diskState: StoreState
+            if let observed = Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor),
+                observed == diskFingerprint
+            {
+                diskState = state
+            } else {
+                diskState = try Self.loadState(
                     directoryDescriptor: directoryDescriptor,
+                    checkpointDataReader: checkpointDataReader,
+                    logFileHandleFactory: logFileHandleFactory,
                     operations: fileOperations,
-                    fsyncPolicy: effectiveFsyncPolicy,
                     fsync: fsync
                 )
-                try Self.resetLog(
-                    directoryDescriptor: directoryDescriptor,
-                    operations: fileOperations
-                )
+            }
+
+            let originalState = diskState
+            // Transforms number their batch relative to zero; assign durable
+            // sequence numbers only after checking capacity for the whole batch.
+            diskState.nextSequence = 0
+            var events = transform(&diskState)
+            diskState.nextSequence = originalState.nextSequence
+            guard !events.isEmpty else {
+                state = diskState
+                diskFingerprint = Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor)
+                return
+            }
+
+            let advancement = diskState.nextSequence.addingReportingOverflow(Int64(events.count))
+            if advancement.overflow {
+                // A valid last sequence can exhaust the range on the next write.
+                // Durably checkpoint the OLD state before resetting its log; a
+                // failure at either step leaves an authoritative recoverable copy.
+                try Self.writeCheckpoint(
+                    records: originalState.records, urlToID: originalState.urlToID,
+                    directoryDescriptor: directoryDescriptor, operations: fileOperations,
+                    fsyncPolicy: .always, fsync: fsync)
+                try Self.resetLog(directoryDescriptor: directoryDescriptor, operations: fileOperations)
+                diskState.nextSequence = 0
                 diskState.logEventCount = 0
-                diskState.tombstoneCount = 0
                 diskState.logSize = 0
-            } catch {
-                // For example a full volume. Each step either leaves its file
-                // as it was or replaces it whole, so the files still replay
-                // to `diskState`: an event replayed onto a checkpoint that
-                // already holds its effect sets the same record again. The
-                // counters stay above the policy, so the next write compacts
-                // again; it replays the files first, because which step
-                // failed decides what they hold now.
-                Self.logger.error(
-                    "Download persistence compaction failed after a durable append and will be retried on the next write: \(String(describing: error), privacy: .private(mask: .hash))"
+                diskState.tombstoneCount -= originalState.tombstoneCount
+            }
+            for index in events.indices {
+                events[index].sequence = diskState.nextSequence + Int64(index)
+            }
+
+            try Self.append(
+                events: events,
+                directoryDescriptor: directoryDescriptor,
+                fsyncPolicy: effectiveFsyncPolicy,
+                fsync: fsync
+            )
+            // The events are in the log, so the mutation has happened: a replay
+            // of the files reproduces it. Nothing below may report it as failed.
+            diskState.logEventCount += events.count
+            diskState.nextSequence += Int64(events.count)
+            var replaysFilesOnNextMutation = false
+            do {
+                diskState.logSize = try Self.fileSize(
+                    directoryDescriptor: directoryDescriptor,
+                    name: Self.logName
                 )
+            } catch {
+                // Unmeasured: the next mutation replays the files and measures.
                 replaysFilesOnNextMutation = true
             }
-        }
 
-        state = diskState
-        // Still under the lock: this is the state of the files that `state`
-        // now mirrors, unless a step after the append failed. Then `nil`
-        // makes the next mutation replay the files instead of trusting this
-        // state. A failure before or during the append leaves the previous
-        // fingerprint, which no longer matches the files, with the same
-        // effect.
-        diskFingerprint =
-            replaysFilesOnNextMutation
-            ? nil
-            : Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor)
+            if Self.shouldCompact(state: diskState, policy: compactionPolicy) {
+                do {
+                    try Self.writeCheckpoint(
+                        records: diskState.records,
+                        urlToID: diskState.urlToID,
+                        directoryDescriptor: directoryDescriptor,
+                        operations: fileOperations,
+                        fsyncPolicy: effectiveFsyncPolicy,
+                        fsync: fsync
+                    )
+                    try Self.resetLog(
+                        directoryDescriptor: directoryDescriptor,
+                        operations: fileOperations
+                    )
+                    diskState.logEventCount = 0
+                    diskState.tombstoneCount = 0
+                    diskState.logSize = 0
+                } catch {
+                    // For example a full volume. Each step either leaves its file
+                    // as it was or replaces it whole, so the files still replay
+                    // to `diskState`: an event replayed onto a checkpoint that
+                    // already holds its effect sets the same record again. The
+                    // counters stay above the policy, so the next write compacts
+                    // again; it replays the files first, because which step
+                    // failed decides what they hold now.
+                    Self.logger.error(
+                        "Download persistence compaction failed after a durable append and will be retried on the next write: \(String(describing: error), privacy: .private(mask: .hash))"
+                    )
+                    replaysFilesOnNextMutation = true
+                }
+            }
+
+            state = diskState
+            // Still under the lock: this is the state of the files that `state`
+            // now mirrors, unless a step after the append failed. Then `nil`
+            // makes the next mutation replay the files instead of trusting this
+            // state. A failure before or during the append leaves the previous
+            // fingerprint, which no longer matches the files, with the same
+            // effect.
+            diskFingerprint =
+                replaysFilesOnNextMutation
+                ? nil
+                : Self.captureDiskFingerprint(directoryDescriptor: directoryDescriptor)
+        }
     }
 
 }
