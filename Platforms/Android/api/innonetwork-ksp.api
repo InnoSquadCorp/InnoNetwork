@@ -7,6 +7,9 @@ public final class com.innosquad.innonetwork.ksp.InnoNetworkSymbolProcessor impl
   public com.innosquad.innonetwork.ksp.InnoNetworkSymbolProcessor(com.google.devtools.ksp.processing.CodeGenerator, com.google.devtools.ksp.processing.KSPLogger);
     descriptor: (Lcom/google/devtools/ksp/processing/CodeGenerator;Lcom/google/devtools/ksp/processing/KSPLogger;)V
 
+  public com.google.devtools.ksp.ApiFeatures getApiFeatures();
+    descriptor: ()Lcom/google/devtools/ksp/ApiFeatures;
+
   public java.util.List<com.google.devtools.ksp.symbol.KSAnnotated> process(com.google.devtools.ksp.processing.Resolver);
     descriptor: (Lcom/google/devtools/ksp/processing/Resolver;)Ljava/util/List;
 
