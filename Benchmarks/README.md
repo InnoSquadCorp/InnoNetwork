@@ -265,6 +265,10 @@ Guarded benchmark set:
   같은 경로만 프로파일링할 수 있습니다. 표본 분산은 별도로 검토하며
   큰 분산을 20% 회귀 한도 면제 사유로 사용하지 않습니다.
 - `persistence/download-persistence-restore`: background download resume/restore 경로 baseline.
+  restore는 반복마다 actor hop, flock, 파일 syscall로 CPU를 내놓기 때문에
+  짧은 표본이 runner 경합에 민감합니다. 그래서 quick 모드도 4,000회
+  restore(hosted runner에서 약 9초)를 관측합니다. 20% 한도는 그대로입니다
+  ([Validate Release evidence](#validate-release-evidence-2026-12-06)).
 - `persistence/append-log-compaction`: append-log snapshot compaction 경로 baseline.
 - `websocket/websocket-close-disposition-classify`: close callback마다 실행되는 분류 hot path.
 - `websocket/websocket-ping-context-create`: heartbeat loop context 생성 hot path.
@@ -318,6 +322,47 @@ share its run-level noise, so the real false-failure rate can be somewhat
 higher. A confirmation round adds about 10 minutes for the
 runtime lane (eight full-suite samples) and about 4 minutes for the JSON lane,
 only when a guard is inconclusive.
+
+### Validate Release evidence (2026-12-06)
+
+The replay above used Run Benchmarks pull-request comparisons, where base and
+head share their sources. From 2026-11-06 to 2026-12-06 that lane failed 0 of
+93 jobs. `Release Candidate / Validate Release` compares against the fixed
+`a4aaaba` on macOS 27 and failed 5 of 105 jobs (4.8%) on code that could not
+reach the measured path. Across both lanes, 33 inconclusive guards were
+re-judged in that period and 30 passed; the other 3 are among the Validate
+Release failures below.
+
+| Validate Release failure | Guard | Primary pairs (%) | Path |
+|---|---|---|---|
+| `42696246458` | restore | -0.3, -37.7, -26.4 | 7-pair median -21.9 |
+| `42757326319` | restore | -23.3, -28.6, -24.1 | every pair beyond 20% |
+| `46372073716` | restore | -30.2, -24.8, -4.0 | 7-pair median -20.6 |
+| `47221071393` attempt 2 | `json/parse-preserved` | -35.8, -26.7, -11.4 | 7-pair median -26.7 |
+| `47529109998` | restore | -31.7, -25.3, -21.2 | every pair beyond 20% |
+
+`persistence/download-persistence-restore` was the only guard with both of
+these conditions:
+
+- Its 151-run median against `a4aaaba` was -1.3%, so it had no headroom.
+- Back-to-back samples of one binary varied by about 18%. Its base/head pairs
+  varied by about the same amount, so pairing removed little of that noise.
+
+Guards that were as noisy were about 10% faster than `a4aaaba`, and guards
+without headroom were about a third quieter.
+
+Confirmation pairs come from the same job, and per-run deltas correlated
+across unrelated guards (Pearson +0.3 to +0.5), so a job-wide head/base effect
+survives a confirmation round.
+
+Locally, current main ran restore 1.4% faster than `a4aaaba`, with a pair
+spread under 2%. While another build loaded the same host, that spread rose to
+29-52%.
+
+Quick mode therefore runs 4,000 restores instead of 1,000. The 20% limit, the
+pair schedule, the confirmation rule and both baselines are unchanged. The
+longer sample is expected to reduce, not remove, restore's false failures.
+Hosted runs after the change decide whether it is enough.
 
 ## CI sample provenance and bounded diagnostics
 

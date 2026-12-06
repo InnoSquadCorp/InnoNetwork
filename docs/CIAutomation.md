@@ -234,6 +234,18 @@ are re-judged by the 20% limit on the median of all seven pairs. A guard whose
 three pairs all exceed 20% still fails without confirmation. See
 [Benchmarks](../Benchmarks/README.md#inconclusive-guards-and-the-confirmation-round).
 
+Validate Release false failures (2026-12-06). Since the confirmation round
+landed, `Release Candidate / Validate Release` failed 5 of 105 jobs on code that
+could not reach the measured path, 4 of them on
+`persistence/download-persistence-restore`. Run Benchmarks failed 0 of 93.
+Dependabot #209 alone hit three of them; a failed guard stops the automatic
+merge until the job runs again. Restore runs on a fixed `a4aaaba` base with
+no headroom, and its samples varied about 18% between back-to-back runs of one
+binary. Locally, main is 1.4% faster than that base on restore. Quick mode now
+measures 4,000 restores instead of 1,000. The 20% limit, pair schedule and
+confirmation rule are unchanged. See
+[Benchmarks](../Benchmarks/README.md#validate-release-evidence-2026-12-06).
+
 ## Candidate validation and publication
 
 CI invokes `release-validation.yml` with `publish: false`. It has only read
