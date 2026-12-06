@@ -200,6 +200,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 - Replay the download append log only when another writer changed it. One
   thousand consecutive persistence mutations previously took 26 seconds of
   CPU on one store and now take well under a second.
+- Release what download persistence autoreleases before each store operation
+  returns. A task that keeps awaiting the store stays in one concurrency job,
+  whose autorelease pool held the log data, URL strings, and encoded resume
+  data of every operation until the job ended. A launch that sealed and pruned
+  250 downloads whose system tasks were gone, beside 250 paused downloads with
+  resume data, grew the memory footprint by about 93 MB; it now grows by about
+  13 MB.
 - Remove the stored response that a `304` cannot be reconciled with before
   reporting the `InnoNetwork.ResponseCache` failure. A retry sent the same
   conditional request again and received the same `304`; it is now
