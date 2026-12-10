@@ -1042,4 +1042,65 @@ struct DownloadPersistenceHardeningTests {
         )
         #expect(await reloaded.id(forURL: url) == "newer")
     }
+
+    @Test("checkpoint orders records by URL string, latest first within a URL")
+    func checkpointOrdersRecordsAcrossURLs() async throws {
+        let sessionIdentifier = "url-checkpoint-cross-url-order-test"
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inno-persist-hardening-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        // Insertion order, id order, and URL order all differ, so only a
+        // comparison of the URL strings produces the expected order.
+        let upserts: [(id: String, url: String)] = [
+            ("id-1", "https://example.invalid/b.bin"),
+            ("id-2", "https://example.invalid/B.bin"),
+            ("id-3", "http://example.invalid/z.bin"),
+            ("id-4", "https://example.invalid/a.bin?x=1"),
+            ("id-5", "https://example.invalid/a.bin"),
+            ("id-0", "https://example.invalid/b.bin"),
+        ]
+        let compactionPolicy = DownloadConfiguration.PersistenceCompactionPolicy(
+            maxEvents: upserts.count,
+            maxLogBytes: UInt64.max,
+            tombstoneRatio: 1
+        )
+        let writer = try DownloadTaskPersistence(
+            sessionIdentifier: sessionIdentifier,
+            baseDirectoryURL: baseDir,
+            compactionPolicy: compactionPolicy
+        )
+        for upsert in upserts {
+            try await writer.upsert(
+                id: upsert.id,
+                url: URL(string: upsert.url)!,
+                destinationURL: URL(fileURLWithPath: "/tmp/\(upsert.id).bin")
+            )
+        }
+
+        let checkpointURL =
+            baseDir
+            .appendingPathComponent("InnoNetworkDownload", isDirectory: true)
+            .appendingPathComponent(
+                DownloadSessionStorageKey.component(for: sessionIdentifier),
+                isDirectory: true
+            )
+            .appendingPathComponent("checkpoint.json", isDirectory: false)
+        let checkpointData = try Data(contentsOf: checkpointURL)
+        let checkpoint = try #require(
+            JSONSerialization.jsonObject(with: checkpointData) as? [String: Any]
+        )
+        let orderedRecordIDs = try #require(checkpoint["orderedRecordIDs"] as? [String])
+        // "http:" sorts before "https:", "B" before "a" before "b", and a
+        // string before its extensions.
+        #expect(orderedRecordIDs == ["id-3", "id-2", "id-5", "id-4", "id-0", "id-1"])
+
+        let reloaded = try DownloadTaskPersistence(
+            sessionIdentifier: sessionIdentifier,
+            baseDirectoryURL: baseDir,
+            compactionPolicy: compactionPolicy
+        )
+        #expect(await reloaded.id(forURL: URL(string: "https://example.invalid/b.bin")!) == "id-0")
+        #expect(await reloaded.id(forURL: URL(string: "https://example.invalid/B.bin")!) == "id-2")
+    }
 }
