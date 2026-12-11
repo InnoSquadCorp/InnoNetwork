@@ -248,8 +248,22 @@ extension AppendLogDownloadTaskStore {
             return true
         }
 
-        guard state.logEventCount > 0 else { return false }
+        // A ratio over a short log says nothing about how much of it is dead:
+        // right after a checkpoint, one removal makes up half of a two-event
+        // log. Compacting then rewrites every live record, resume data
+        // included, to drop that one event, and a run of removals rewrites
+        // the checkpoint once per removal.
+        guard state.logEventCount >= minimumEventsForTombstoneRatio(policy) else { return false }
         let tombstoneRatio = Double(state.tombstoneCount) / Double(state.logEventCount)
         return tombstoneRatio >= policy.tombstoneRatio
+    }
+
+    /// The log length below which the tombstone ratio does not force a
+    /// checkpoint: a quarter of `maxEvents`, so tombstones compact the log at
+    /// most four times as often as the event count would.
+    static func minimumEventsForTombstoneRatio(
+        _ policy: DownloadConfiguration.PersistenceCompactionPolicy
+    ) -> Int {
+        max(1, policy.maxEvents / 4)
     }
 }
