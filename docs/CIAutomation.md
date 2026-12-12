@@ -439,14 +439,17 @@ a missing permission.
 
 GitHub-hosted macOS capacity sometimes never assigns a runner. The job is
 cancelled with "The job was not acquired by Runner of type hosted even after
-multiple attempts", `CI Required` fails, and the PR stays red although none of
+multiple attempts", or, after hours in the queue, fails with "GitHub Actions has
+encountered an internal error when running your job". Either way it has no
+runner and no steps, `CI Required` fails, and the PR stays red although none of
 its code ran. The rebase queue releases such a failed current-base PR to the
 next one, so nothing else would retry it. `ci-runner-retry.yml` runs after every
-failed PR CI run and reruns its failed jobs only when each failure is a job
-cancelled before any runner took it, with that annotation, or a gate that only
-aggregates other jobs (`CI Required`, `Consumer Smoke`). Any other failure
-leaves the run alone. The third attempt is the last, so a longer outage is left
-to a human. The workflow checks out only the trusted default-main `Scripts`,
+failed PR CI run and reruns its failed jobs only when each failure is a job that
+was cancelled or failed before any runner took it, with one of those
+annotations, or a gate that only aggregates other jobs (`CI Required`,
+`Consumer Smoke`). Any other failure, including a runnerless job with any other
+annotation, leaves the run alone. The third attempt is the last, so a longer
+outage is left to a human. The workflow checks out only the trusted default-main `Scripts`,
 holds no secret, and its token can only rerun jobs.
 
 A successful retry does not clear the PR by itself. A metadata-only gate that

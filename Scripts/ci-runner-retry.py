@@ -2,12 +2,13 @@
 """Rerun PR CI that failed for no reason of its own (stdlib only).
 
 GitHub-hosted macOS capacity sometimes never assigns a runner. The job is then
-cancelled with "not acquired by Runner", the aggregate gates fail, and the PR
-stays red although none of its code ran. Nothing else retries such a run: the
-Dependabot rebase queue skips a current-base PR whose CI failed, and a human PR
-waits for someone to notice. This reruns the failed jobs only when every failure
-is a lost runner or a gate that merely aggregates other jobs, so a real failure
-is never retried, and stops after a few attempts so an outage is left to a human.
+cancelled with "not acquired by Runner" or fails with "GitHub Actions has
+encountered an internal error", the aggregate gates fail, and the PR stays red
+although none of its code ran. Nothing else retries such a run: the Dependabot
+rebase queue skips a current-base PR whose CI failed, and a human PR waits for
+someone to notice. This reruns the failed jobs only when every failure is a lost
+runner or a gate that merely aggregates other jobs, so a real failure is never
+retried, and stops after a few attempts so an outage is left to a human.
 
 A metadata-only gate judges its validation once and exits. One that started
 before that validation succeeded, for example because it was admitted the moment
@@ -25,7 +26,14 @@ import urllib.error
 
 WORKFLOW_REF = "InnoSquadCorp/InnoNetwork/.github/workflows/ci-runner-retry.yml@refs/heads/main"
 CI_PATH = ".github/workflows/ci.yml"
-RUNNER_LOST = "was not acquired by Runner"
+# GitHub's annotations on a job that no runner ever took: it is cancelled when
+# GitHub stops trying to assign one, or fails with an internal error after a long
+# wait in the queue. Either way the job has no runner and no steps.
+RUNNER_LOST = (
+    "was not acquired by Runner",
+    "GitHub Actions has encountered an internal error when running your job",
+)
+NEVER_STARTED = {"cancelled", "failure"}
 # Jobs that only judge other jobs' results; they fail whenever a lane is lost.
 AGGREGATES = {"CI Required", "Consumer Smoke"}
 PASSED = {"success", "skipped", "neutral"}
@@ -61,12 +69,12 @@ def attempt_of(run):
 
 
 def lost(api, job):
-    """A job cancelled before any runner took it, as GitHub annotates it."""
-    if job.get("conclusion") != "cancelled" or job.get("steps") or job.get("runner_name"):
+    """A job that ended before any runner took it, as GitHub annotates it."""
+    if job.get("conclusion") not in NEVER_STARTED or job.get("steps") or job.get("runner_name"):
         return False
     notes = api.get(p.route(f"check-runs/{job['id']}/annotations"))
     p.require(isinstance(notes, list), "malformed check run annotations")
-    return any(RUNNER_LOST in (note.get("message") or "") for note in notes)
+    return any(signal in (note.get("message") or "") for note in notes for signal in RUNNER_LOST)
 
 
 def lost_runners(api, run):
