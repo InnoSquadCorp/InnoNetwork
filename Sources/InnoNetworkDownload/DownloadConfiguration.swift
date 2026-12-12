@@ -248,9 +248,9 @@ public struct DownloadConfiguration: Sendable {
 
     /// Snapshot/compaction thresholds for the download persistence append log.
     ///
-    /// The defaults keep the 4.0.0 behavior explicit: compact after 1,000 log
-    /// events, after the log reaches 1 MiB, or when tombstones are at least
-    /// 25% of the log. Long-running apps can lower these limits to keep the
+    /// The defaults compact after 1,000 log events, after the log reaches
+    /// 1 MiB, or when tombstones are at least 25% of a log that holds at least
+    /// 250 events. Long-running apps can lower these limits to keep the
     /// recovery scan short, or raise them when write amplification matters
     /// more than startup replay time.
     public struct PersistenceCompactionPolicy: Sendable, Equatable {
@@ -261,8 +261,10 @@ public struct DownloadConfiguration: Sendable {
         /// rewrite. Clamped to `>= 1`. Default `1_048_576` (1 MiB).
         public let maxLogBytes: UInt64
         /// Fraction of log entries that must be tombstones (`0.0...1.0`)
-        /// before a checkpoint is forced. Out-of-range values are clamped.
-        /// Default `0.25`.
+        /// before a checkpoint is forced. The ratio counts once the log holds
+        /// at least a quarter of ``maxEvents`` events, and at least one, so a
+        /// removal just after a checkpoint does not rewrite it. Out-of-range
+        /// values are clamped. Default `0.25`.
         public let tombstoneRatio: Double
 
         public init(

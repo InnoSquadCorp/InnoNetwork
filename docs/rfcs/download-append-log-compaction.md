@@ -135,3 +135,40 @@ nothing: an upsert carries the whole record and a removal removes it, so the
 last event for each id decides that record either way, and records no event
 names keep their checkpoint value. A failure before or during the append is
 still reported to the caller, as the recovery rules above require.
+
+## Tombstone ratio minimum (7.0)
+
+Until 7.0 the tombstone ratio applied to a log of any length. A compaction
+empties the log, so the next removal made up half of a two-event log and
+compacted it again. Every compaction rewrites the checkpoint, which holds every
+live record and its resume data. Several paths log a removal soon after a
+compaction:
+
+- Launch restoration seals and prunes each download whose system task is gone
+  with an upsert and a removal. Once the log had compacted, every such pair
+  rewrote the checkpoint.
+- Cancelling downloads one at a time logs a start and a removal for each.
+- A download that completes in an otherwise empty store logs four events, one
+  of them a removal: exactly 25%.
+
+The ratio now counts once the log holds at least a quarter of `maxEvents`
+events, and at least one: 250 under the default policy. The tombstone trigger
+therefore compacts at most four times as often as the event count would, which
+stays within the trade-off that `maxEvents` expresses. A log that is mostly
+removals still compacts once it reaches that length, and `maxEvents` and
+`maxLogBytes` apply as before. When the log compacts never changes what a
+replay produces.
+
+Measured on an Intel i9-9880H with macOS 15.8.3 in a release build, together
+with reading each URL string once when a checkpoint orders its records:
+
+| Workload | Before | After |
+| --- | --- | --- |
+| Restoration: 250 missing system tasks beside 250 paused downloads with 4 KiB of resume data | 119 checkpoint writes, 167 MiB, 7.29 s | 1 write, 1.4 MiB, 0.27 s |
+| Restoration: 1,000 missing system tasks beside the same paused downloads | 994 writes, 1.5 GiB, 61.4 s | 8 writes, 12 MiB, 1.27 s |
+| 250 downloads started and cancelled one at a time beside 250 paused downloads | 171 writes, 238 MiB, 9.50 s | 2 writes, 2.8 MiB, 0.22 s |
+| 250 downloads completed one at a time in an otherwise empty store | 250 writes, 0.56 s | 3 writes, 0.26 s |
+
+How many pairs compacted before the change depended on the log the previous
+process left: the more other events it held, the more removals it took to
+reach the ratio the first time.
