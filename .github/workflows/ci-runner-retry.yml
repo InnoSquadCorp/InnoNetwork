@@ -1,11 +1,12 @@
 name: CI runner retry
 
 # GitHub-hosted macOS capacity sometimes never assigns a runner. The job is
-# cancelled with "not acquired by Runner" and CI fails although no code ran.
-# Rerun such a PR run, never one with a real failure. A metadata-only gate that
-# judged before its validation succeeded stays failed; once that validation
-# succeeds, rerun the newest such gate and let it decide. The trusted
-# default-main script only reads the API and requests the rerun.
+# cancelled with "not acquired by Runner", or fails with an internal error, and
+# CI fails although no code ran. Rerun such a PR run, never one with a real
+# failure. A metadata-only gate that judged before its validation succeeded
+# stays failed; once that validation succeeds, rerun the newest such gate and
+# let it decide. The trusted default-main script only reads the API and
+# requests the rerun.
 on:
   workflow_run:
     workflows: [CI]

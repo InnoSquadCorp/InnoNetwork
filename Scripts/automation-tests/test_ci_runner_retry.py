@@ -18,6 +18,10 @@ RUN, GATE = 44557129210, 44557300966
 PR, HEAD = 199, '73b348e99628f77526f04fe8189ebd8fdf601f30'
 BASE, SOURCE = '69ce733bfa70a7f728a46ee7ee513d79f12ce12b', '83d793175225dc736f0e11c5c09bb33538a84e17'
 LOST = 'The job was not acquired by Runner of type hosted even after multiple attempts'
+# PR #221 on 2026-12-11: in a macOS arm64 capacity shortage three macos-15 jobs
+# waited 5 h 20 min and failed with this annotation, with no runner and no steps,
+# beside a fourth that was cancelled as not acquired.
+INTERNAL = 'GitHub Actions has encountered an internal error when running your job.'
 WATCHOS = 'Release Candidate / Validate watchOS Build'
 LAST_JOB, COMPLETED = '2026-11-19T18:22:11Z', '2026-11-19T18:22:15Z'
 TOO_EARLY, AFTERWARDS = '2026-11-19T18:14:07Z', '2026-11-19T18:22:19Z'
@@ -55,8 +59,8 @@ class FakeAPI:
                                    completed_at=completed, steps=[dict(name='step')] * steps if type(steps) is int else steps))
         self.notes[job_id] = [] if note is None else [dict(annotation_level='failure', message=note)]
 
-    def lost(self, name):
-        self.job(name, 'cancelled', runner='', steps=0, note=LOST)
+    def lost(self, name, conclusion='cancelled', note=LOST):
+        self.job(name, conclusion, runner='', steps=0, note=note)
 
     def now(self, run_id):
         # The listing and a later read of one run may disagree.
@@ -105,6 +109,16 @@ class RunnerRetryTests(unittest.TestCase):
         self.assertIn('Build and Test', r.run(self.api, RUN))
         self.assertRerun()
 
+    def test_runnerless_jobs_that_failed_with_an_internal_error_are_rerun(self):
+        for name in ['Test (Bounded Target Shards) — Xcode 26.0.1',
+                     'Apple Platform Build Smoke (arm64_32-apple-watchos9.0, watchOS, watchos, swiftpm-cross)',
+                     'Apple Platform Build Smoke (arm64-apple-tvos16.0, tvOS, appletvos, swiftpm-cross)']:
+            self.api.lost(name, conclusion='failure', note=INTERNAL)
+        self.api.lost('Release Candidate / Validate iOS Build')
+        self.api.job('CI Required', 'failure')
+        self.assertIn('Test (Bounded Target Shards)', r.run(self.api, RUN))
+        self.assertRerun()
+
     def test_a_real_failure_is_never_retried(self):
         self.api.lost('Build and Test (SwiftPM) — Xcode 26.0.1')
         self.api.job('CI and public operations policy', 'failure')
@@ -112,14 +126,20 @@ class RunnerRetryTests(unittest.TestCase):
         self.assertIn('CI and public operations policy', r.run(self.api, RUN))
         self.assertEqual(self.api.posts, [])
 
-    def test_only_annotated_runnerless_cancellations_count_as_lost(self):
-        for job in [dict(runner='', steps=0, note=None),
-                    dict(runner='', steps=0, note='The operation was canceled.'),
-                    dict(runner='GitHub Actions 7', steps=0, note=LOST),
-                    dict(runner='', steps=3, note=LOST)]:
-            with self.subTest(job=job):
+    def test_only_annotated_runnerless_cancellations_and_failures_count_as_lost(self):
+        unrelated = [None, 'The operation was canceled.', "Error when evaluating 'runs-on' for job 'smoke'."]
+        cases = [(conclusion, job) for conclusion in ['cancelled', 'failure']
+                 for job in [*(dict(runner='', steps=0, note=note) for note in unrelated),
+                             dict(runner='GitHub Actions 7', steps=0, note=LOST),
+                             dict(runner='GitHub Actions 7', steps=0, note=INTERNAL),
+                             dict(runner='', steps=3, note=LOST),
+                             dict(runner='', steps=3, note=INTERNAL)]]
+        cases += [(conclusion, dict(runner='', steps=0, note=note))
+                  for conclusion in ['timed_out', 'action_required'] for note in [LOST, INTERNAL]]
+        for conclusion, job in cases:
+            with self.subTest(conclusion=conclusion, job=job):
                 self.setUp()
-                self.api.job('Build and Test (SwiftPM) — Xcode 26.0.1', 'cancelled', **job)
+                self.api.job('Build and Test (SwiftPM) — Xcode 26.0.1', conclusion, **job)
                 self.api.job('CI Required', 'failure')
                 r.run(self.api, RUN)
                 self.assertEqual(self.api.posts, [])
