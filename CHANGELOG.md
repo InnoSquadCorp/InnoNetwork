@@ -207,6 +207,16 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   250 downloads whose system tasks were gone, beside 250 paused downloads with
   resume data, grew the memory footprint by about 93 MB; it now grows by about
   13 MB.
+- Stop rewriting the download persistence checkpoint for each removal logged
+  soon after a compaction. The tombstone ratio of
+  `DownloadConfiguration.PersistenceCompactionPolicy` now counts once the log
+  holds at least a quarter of `maxEvents` events, 250 by default. A launch
+  that sealed and pruned 250 downloads whose system tasks were gone, beside
+  250 paused downloads with resume data, rewrote a 1.4 MB checkpoint 119 times
+  and took 7.3 seconds; it now writes it once and takes 0.3 seconds.
+  Cancelling downloads one at a time and completing them in an otherwise
+  empty store no longer compact at every removal either, and a compaction
+  reads each URL string once while it orders the records.
 - Remove the stored response that a `304` cannot be reconciled with before
   reporting the `InnoNetwork.ResponseCache` failure. A retry sent the same
   conditional request again and received the same `304`; it is now

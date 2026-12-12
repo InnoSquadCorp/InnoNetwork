@@ -106,14 +106,19 @@ extension AppendLogDownloadTaskStore {
         var seen: Set<String> = []
         var ordered: [String] = []
 
-        let orderedURLs = urlToID.keys.sorted { lhs, rhs in
-            lhs.absoluteString < rhs.absoluteString
+        // Read each URL's string once. `absoluteString` builds a new string
+        // on every call, which Foundation autoreleases, and a sort that read
+        // it in its comparator would build two per comparison.
+        let orderedEntries = urlToID.map { url, ids in
+            (sortKey: url.absoluteString, ids: ids)
         }
-        for url in orderedURLs {
+        .sorted { lhs, rhs in
+            lhs.sortKey < rhs.sortKey
+        }
+        for entry in orderedEntries {
             // Checkpoints store same-URL ids latest-first so legacy readers
             // can recover the newest task without replaying append-log order.
-            let ids = (urlToID[url] ?? []).reversed()
-            for id in ids where records[id] != nil && seen.insert(id).inserted {
+            for id in entry.ids.reversed() where records[id] != nil && seen.insert(id).inserted {
                 ordered.append(id)
             }
         }

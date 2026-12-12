@@ -86,7 +86,9 @@ The store compacts the log into a fresh checkpoint when any of these triggers fi
 - Log file size ≥ ``DownloadConfiguration/PersistenceCompactionPolicy/maxLogBytes`` (`1 MiB`
   by default).
 - Tombstone ratio ≥ ``DownloadConfiguration/PersistenceCompactionPolicy/tombstoneRatio``
-  (`25%` by default).
+  (`25%` by default), once the log holds at least a quarter of `maxEvents` events (`250` by
+  default). Right after a checkpoint one removal is half of a two-event log; compacting there
+  would rewrite every live record, resume data included, to drop that one event.
 
 Compaction writes a temporary file and atomically renames it over `checkpoint.json`, then
 truncates `events.log`. A crash mid-compaction is safe — the next launch detects the stale
