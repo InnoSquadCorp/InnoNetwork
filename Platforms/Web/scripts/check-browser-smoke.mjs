@@ -138,10 +138,14 @@ async function checkBrowser(engineName, serverUrl) {
       "Not allowed to follow a redirection while loading " + redirectUrl,
       "Fetch API cannot load " + redirectUrl + " due to access control checks.",
     ];
+    const isWebKitRedirectMessage = (message) => engineName === "webkit" && webkitRedirectMessages.includes(message);
     assert.deepEqual(consoleErrors.filter((message) =>
-      !message.startsWith("Failed to load resource:") &&
-      !(engineName === "webkit" && webkitRedirectMessages.includes(message))), []);
-    assert.ok(consoleErrors.length <= intentionalFailures.length + qualifiedDiagnostics.length, consoleErrors.join("\n"));
+      !message.startsWith("Failed to load resource:") && !isWebKitRedirectMessage(message)), []);
+    // Resource messages may omit their URL, so each one needs an expected failed request
+    // behind it. WebKit's exact redirect messages name that expected failure themselves.
+    const resourceErrors = consoleErrors.filter((message) => !isWebKitRedirectMessage(message));
+    assert.ok(resourceErrors.length <= intentionalFailures.length + qualifiedDiagnostics.length,
+      `${consoleErrors.join("\n")}\nExpected failed requests: ${intentionalFailures.join(", ")}`);
 
     console.log(`InnoNetwork ${engineName} runtime: OK (${browser.version()})`);
   } finally {
