@@ -131,11 +131,21 @@ async function checkBrowser(engineName, serverUrl) {
     }
     // Engines report blocked Fetch redirects differently, sometimes without a source URL.
     // Permit only native resource messages backed by this fixture's expected failed requests.
-    const webkitRedirectMessage = "Not allowed to follow a redirection while loading " + new URL("api/redirect", serverUrl).href;
+    // WebKit build 2405 (Playwright 1.66) also logs the access-control rejection that the
+    // pageerror handler accepts as a console error.
+    const redirectUrl = new URL("api/redirect", serverUrl).href;
+    const webkitRedirectMessages = [
+      "Not allowed to follow a redirection while loading " + redirectUrl,
+      "Fetch API cannot load " + redirectUrl + " due to access control checks.",
+    ];
+    const isWebKitRedirectMessage = (message) => engineName === "webkit" && webkitRedirectMessages.includes(message);
     assert.deepEqual(consoleErrors.filter((message) =>
-      !message.startsWith("Failed to load resource:") &&
-      !(engineName === "webkit" && message === webkitRedirectMessage)), []);
-    assert.ok(consoleErrors.length <= intentionalFailures.length + qualifiedDiagnostics.length, consoleErrors.join("\n"));
+      !message.startsWith("Failed to load resource:") && !isWebKitRedirectMessage(message)), []);
+    // Resource messages may omit their URL, so each one needs an expected failed request
+    // behind it. WebKit's exact redirect messages name that expected failure themselves.
+    const resourceErrors = consoleErrors.filter((message) => !isWebKitRedirectMessage(message));
+    assert.ok(resourceErrors.length <= intentionalFailures.length + qualifiedDiagnostics.length,
+      `${consoleErrors.join("\n")}\nExpected failed requests: ${intentionalFailures.join(", ")}`);
 
     console.log(`InnoNetwork ${engineName} runtime: OK (${browser.version()})`);
   } finally {
