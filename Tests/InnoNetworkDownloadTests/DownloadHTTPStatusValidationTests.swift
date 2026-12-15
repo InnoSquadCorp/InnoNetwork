@@ -57,6 +57,35 @@ struct DownloadHTTPStatusValidationTests {
         await context.tearDown()
     }
 
+    @Test("A permanent 501 fails at once without spending the retry budget")
+    func permanentServerFailureFailsWithoutRetry() async throws {
+        let context = try ScriptedDownloadContext(
+            label: "status-501",
+            steps: [
+                .init(statusCode: 501, body: Data("Not Implemented".utf8)),
+                .init(statusCode: 200, body: Data("never-requested".utf8)),
+            ],
+            maxRetryCount: 2
+        )
+
+        let task = await context.startDownload()
+
+        #expect(await waitForTaskState(task, timeout: 20.0) { $0.isTerminal })
+        await task.waitForFailureFinalization()
+        #expect(await task.state == .failed)
+        let failure = await task.error
+        if case .unacceptableStatusCode(let statusCode)? = failure {
+            #expect(statusCode == 501)
+        } else {
+            Issue.record("Expected a typed HTTP status failure, got \(String(describing: failure))")
+        }
+        #expect(await task.retryCount == 0)
+        #expect(context.transportRequests.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: context.destinationURL.path))
+
+        await context.tearDown()
+    }
+
     @Test("A transient 503 is retried and the following 200 completes the download")
     func transientStatusIsRetriedUntilSuccess() async throws {
         let payload = Data("the-requested-file".utf8)
@@ -321,6 +350,9 @@ struct DownloadHTTPStatusValidationTests {
             // A busy target is retried under the ordinary rules.
             StaleResumeCase(atTarget: true, ranged: true, status: 429, isStale: false),
             StaleResumeCase(atTarget: true, ranged: true, status: 503, isStale: false),
+            // A permanent server failure is not busy: every attempt at that
+            // target reproduces it, so the resume point is stale.
+            StaleResumeCase(atTarget: true, ranged: true, status: 501, isStale: true),
             // A fresh attempt that followed the redirect live sends no range.
             StaleResumeCase(atTarget: true, ranged: false, status: 403, isStale: false),
             // A resumed attempt at the source itself is refused for good,
@@ -435,7 +467,7 @@ struct DownloadHTTPStatusValidationTests {
 
     @Test(
         "A deterministic status fails immediately without spending retry budget",
-        arguments: [301, 400, 401, 403, 404, 410, 412, 451]
+        arguments: [301, 400, 401, 403, 404, 410, 412, 451, 501, 505, 511]
     )
     func deterministicStatusFailsWithoutRetry(statusCode: Int) async throws {
         let (coordinator, task, persistence) = await makeStatusFailureCoordinator()

@@ -228,6 +228,11 @@ extension HTTPHeaders: Collection {
     }
 }
 
+/// Two instances are equal when they hold the same fields in the same order,
+/// with names compared exactly as written, like ``HTTPHeader``. Name lookups
+/// such as ``HTTPHeaders/value(for:)`` stay case-insensitive.
+extension HTTPHeaders: Equatable {}
+
 extension HTTPHeaders: CustomStringConvertible {
     public var description: String {
         headers.map(\.description)

@@ -513,6 +513,34 @@ struct RecoveryClassificationTests {
         #expect(surfaced.isTransient)
     }
 
+    @Test("A refresh endpoint's permanent server failure keeps its status and is not retried")
+    func refreshEndpointPermanentServerFailureKeepsItsStatus() {
+        let tokenRequest = URLRequest(url: URL(string: "https://auth.example.com/token")!)
+        let tokenResponse = HTTPURLResponse(
+            url: tokenRequest.url!,
+            statusCode: 501,
+            httpVersion: nil,
+            headerFields: nil
+        )!
+
+        let surfaced = NetworkError.sessionRefreshFailed(
+            NetworkError.statusCode(
+                Response(statusCode: 501, data: Data(), request: tokenRequest, response: tokenResponse)
+            )
+        )
+
+        // A server that does not implement the exchange says nothing about
+        // the session, so it is no failed renewal; a replay reproduces it,
+        // so it is not retried either.
+        guard case .statusCode(let response) = surfaced else {
+            Issue.record("Expected the refresh endpoint's status, got \(surfaced)")
+            return
+        }
+        #expect(response.statusCode == 501)
+        #expect(response.request == nil)
+        #expect(surfaced.isTransient == false)
+    }
+
     @Test("Reading the token a peer already refreshed is not a failed renewal")
     func peerTokenReadFailureIsNotARefreshFailure() {
         struct KeychainLocked: Error {}

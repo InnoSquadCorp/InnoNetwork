@@ -44,8 +44,9 @@ public struct DownloadTransferPack: Sendable {
     ///     `206 Partial Content` that answers a resumed download's range
     ///     request is accepted even when the set omits it. A
     ///     response with any other status is never saved to the destination:
-    ///     `408`, `416`, `429`, and `500...599` are retried under the retry
-    ///     pack's budget. A resumed transfer whose range the server rejects
+    ///     `408`, `416`, `429`, and `500...599` except `501`, `505`, `506`,
+    ///     `508`, `510`, and `511` are retried under the retry pack's budget.
+    ///     A resumed transfer whose range the server rejects
     ///     with `416`, or whose redirect target refuses it, restarts from the
     ///     source URL at once without spending that budget. Every other status
     ///     fails the task immediately with

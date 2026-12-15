@@ -36,6 +36,7 @@ InnoNetworkWebSocket	swift.enum.case	WebSocketCloseCode.unsupportedData
 InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeForbidden(_:)
 InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeServerUnavailable(_:)
 InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeTerminalHTTP(_:)
+InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeTerminalNetwork(_:)
 InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeTimeout(_:)
 InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeTransientNetwork(_:)
 InnoNetworkWebSocket	swift.enum.case	WebSocketCloseDisposition.handshakeUnauthorized(_:)

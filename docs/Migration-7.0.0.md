@@ -234,9 +234,10 @@ One rule now decides whether a failure is transient, and `isRetriableHint`,
 | Response over the body limit | Retried; counted against the host | Not retried; not counted |
 | Open circuit, full rate-limit or admission queue | Retried | Not retried |
 | Session that cannot be renewed | Retried when the refresh error arrived as `.underlying` | Not retried (`.authentication(.refreshFailed)`) |
-| Refresh that failed on the network or with `408`, `429` or `5xx` | Retried | Retried (unchanged) |
+| Refresh that failed on the network or with `408`, `429` or a transient `5xx` | Retried | Retried (unchanged) |
 | The same refresh before the first attempt of a `.required` request, or for a stream | Not retried | Retried |
 | Deterministic `URLError`: ATS block, malformed or unsupported URL, redirect loop, untrusted certificate, refused credential, local file or size limit | Retried; counted against the host (a certificate failure only when the policy counts transport-security failures) | Not retried; not counted (a certificate failure still counts when the policy counts transport-security failures) |
+| `501`, `505`, `506`, `508`, `510` or `511`, including from the refresh endpoint | Retried; counted against the host | Not retried; not counted |
 | Device without a network path (`.notConnectedToInternet`, `.cellularDataUnavailable`) | Counted against every host | Not counted (still retried) |
 | `waitsForNetworkChanges: true` | Waited before every retry | Waits only after a connectivity failure |
 
@@ -248,6 +249,14 @@ handshakes and `DownloadRetryPack`, where the option is on by default, use the
 same connectivity table. `URLError.cannotConnectToHost` is a connection
 timeout, not a connectivity failure, so a request or download retry after it
 goes straight to backoff.
+
+`501 Not Implemented`, `505 HTTP Version Not Supported`, `506 Variant Also
+Negotiates`, `508 Loop Detected`, `510 Not Extended` and `511 Network
+Authentication Required` answer every attempt of a request the same way, so
+they are no longer transient. Every other `5xx`, including `500`, `502`, `503`,
+`504` and the `52x` statuses of CDNs, still is. A refresh endpoint that answers
+one of the six keeps `.statusCode` and is not reported as a failed renewal.
+Download retries and WebSocket handshakes apply the same rule.
 
 A custom `RetryPolicy` sees the new cases in `shouldRetry(error:…)`. If it
 retried every `.underlying` error to cover these failures, add the cases it
@@ -337,7 +346,8 @@ error body of an expired signed URL to the destination and published
 `.completed`. 7.0 checks the status before the file is staged.
 
 - `DownloadTransferPack` gains `acceptableStatusCodes` (default `200..<300`).
-- `408`, `416`, `429` and `5xx` are retried under `DownloadRetryPack`.
+- `408`, `416`, `429` and `5xx` are retried under `DownloadRetryPack`,
+  except the permanent `501`, `505`, `506`, `508`, `510` and `511`.
 - A resumed transfer whose range the server rejects with `416`, or whose
   redirect target refuses it, restarts from the source URL at once without
   spending the retry budget.
@@ -395,10 +405,10 @@ ended on a status.
   target unchanged. 6.x restarted every redirected transfer from byte 0. A
   target the policy would refuse, such as an HTTPS-to-HTTP downgrade, still
   restarts from the source URL. When the target refuses the resumed request
-  with a status other than `408`, `429` or `5xx`, as an expired signed URL
-  does, the task does not fail: it restarts from the source at once, which
-  redirects afresh. Like the restart after a rejected range, it waits for no
-  backoff and spends no retry, so it works with retries disabled.
+  with a status other than `408`, `429` or a transient `5xx`, as an expired
+  signed URL does, the task does not fail: it restarts from the source at
+  once, which redirects afresh. Like the restart after a rejected range, it
+  waits for no backoff and spends no retry, so it works with retries disabled.
 - **`pause(_:)` during a retry wait takes effect.** 6.x dropped a pause issued
   while a retry was waiting for backoff or a network change, and the task
   restarted. The task now ends `.paused` and keeps the resume data of the
@@ -462,6 +472,66 @@ restored and keeps growing.
 reconnects. In 6.x it stayed at `0`, so a dashboard built on it starts
 reporting real values. Only a connection after an earlier one counts: a first
 connection whose handshake had to be retried does not.
+
+## WebSocket handshakes that cannot succeed
+
+6.x reconnected after every failed handshake except `401`, `403` and the other
+`4xx` statuses, so an endpoint that could never accept the connection used up
+the whole reconnect budget. 7.0 stops at the first such failure:
+
+- A `2xx` or `3xx` answer that does not upgrade the connection, and the
+  permanent server failures `501`, `505`, `506`, `508`, `510` and `511`, end
+  in `WebSocketCloseDisposition.handshakeTerminalHTTP(_:)`.
+- A network error that the request pipeline never retries — an untrusted
+  server certificate, a refused client certificate or credential, a malformed
+  or unsupported URL, an App Transport Security block, or a redirect loop —
+  ends in the new `WebSocketCloseDisposition.handshakeTerminalNetwork(_:)`.
+
+Both report `shouldReconnect == false`, and the task fails with
+`WebSocketError.connectionFailed(_:)`. Every other handshake failure, including
+`429` and the remaining `5xx` statuses, still reconnects. Exhaustive switches
+over `WebSocketCloseDisposition` must handle the new case.
+
+## Multipart response part headers
+
+`MultipartPart.headers` and `MultipartStreamingEvent.partStarted(headers:)`
+are `HTTPHeaders` instead of `[String: String]`. 6.x matched names exactly and
+kept only the last value of a header that repeats in one part; 7.0 keeps every
+field in wire order and looks names up case-insensitively.
+
+```swift
+let contentType = part.headers["Content-Type"]   // also finds `content-type`
+let languages = part.headers.values(for: "Content-Language")   // every value
+for header in part.headers {
+    print(header.name, header.value)
+}
+```
+
+- Subscript reads compile unchanged; the subscript and `value(for:)` join
+  repeated values with `, `.
+- A loop over `(name, value)` pairs iterates `HTTPHeader` values instead.
+- `headers.dictionary` gives a `[String: String]` again, joining repeated
+  values instead of keeping the last one.
+- Dictionary literals still build `MultipartPart(headers:data:)`; wrap a
+  `[String: String]` value in `HTTPHeaders(_:)`.
+- `HTTPHeaders` is now `Equatable`: two values are equal when they hold the
+  same fields in the same order, with names spelled the same.
+
+## Resumable uploads restart an expired session
+
+`ResumableUploadError` gains `sessionExpired`. Throw it from your
+`ResumableUploadAdapting.probe(sessionIdentifier:request:fileSize:)` when the
+server reports that the session no longer exists, for example with `404` or
+`410`. The engine then removes the checkpoint and uploads the file again in a
+new session within the same `upload(id:fileURL:request:progress:)` call. In
+6.x every later call failed on the dead session until the application removed
+the checkpoint itself.
+
+The engine restarts once per call: when the session it created for the
+restart is reported expired as well, the call throws `sessionExpired` and
+leaves no checkpoint behind. An adapter that never throws the new error keeps
+the 6.x behavior. Exhaustive switches over `ResumableUploadError` must handle
+the new case.
 
 ## Persistent cache
 
@@ -597,6 +667,15 @@ setting that restores the old behavior, where one exists.
   `true`. *Affected:* apps that relied on an automatic retry after these.
   *Keep 6.x:* a custom `RetryPolicy` can return `.retry` for them; breaker
   counting cannot be restored.
+- [ ] **Permanent server failures are not retried or counted.** `501`, `505`,
+  `506`, `508`, `510` and `511` are no longer transient: `isRetriableHint` is
+  `false`, the built-in policy and download retries skip them, the summary
+  recommends `.doNotRetry`, the breaker treats them like a `4xx`, and a
+  WebSocket handshake that receives one fails instead of reconnecting. A
+  refresh endpoint that answers one keeps `.statusCode`. *Affected:* apps that
+  relied on an automatic retry after one of these statuses. *Keep 6.x:* a
+  custom `RetryPolicy` can return `.retry` for them; the breaker, download and
+  handshake rules cannot be restored.
 - [ ] **An offline device does not open circuits.** A
   `.reachability(.notConnectedToInternet)` or `.cellularDataUnavailable`
   failure is still retried but no longer counts toward the host's circuit
@@ -614,15 +693,17 @@ setting that restores the old behavior, where one exists.
   session-authenticated stream whose handshake is rejected with `401` is
   replayed once with a refreshed token instead of surfacing the `401`. With a
   `CircuitBreakerPolicy`, an open circuit rejects the stream with
-  `.policyRejected(.circuitOpen)` before transport, and a handshake `5xx` or
-  transport failure counts toward the host. *Affected:* streaming endpoints
+  `.policyRejected(.circuitOpen)` before transport, and a handshake `5xx`
+  other than `501`, `505`, `506`, `508`, `510` and `511`, or a transport
+  failure, counts toward the host. *Affected:* streaming endpoints
   with `.optional` or `.required` session authentication, and clients that
   combine streams with a circuit breaker. *Keep 6.x:* declare the stream
   `.anonymous` and attach its token in a request interceptor; use a separate
   client without a breaker for streams.
 - [ ] **Downloads validate the HTTP status.** A `4xx` or `5xx` response no
   longer completes the download. Nothing is written to the destination; `408`,
-  `416`, `429` and `5xx` are retried, and other statuses fail with
+  `416`, `429` and `5xx` other than `501`, `505`, `506`, `508`, `510` and
+  `511` are retried, and other statuses fail with
   `.unacceptableStatusCode(_:)`. 6.x saved the error body and published
   `.completed`. The `206` that answers a resumed attempt's range request is
   accepted even when the configured set omits it. *Affected:* servers that
@@ -649,6 +730,15 @@ setting that restores the old behavior, where one exists.
   10 s; dashboards built on the counters. *Keep 6.x:*
   `WebSocketReconnectPack(stabilityInterval: 0)` for the budget; the counter
   has no switch.
+- [ ] **WebSocket handshakes that cannot succeed do not reconnect.** A
+  handshake answered with a `2xx` or `3xx` that does not upgrade, or with a
+  permanent `5xx`, ends in `.handshakeTerminalHTTP(_:)`; an untrusted
+  certificate, a refused credential, a malformed or unsupported URL, an App
+  Transport Security block or a redirect loop ends in
+  `.handshakeTerminalNetwork(_:)`. 6.x reconnected until the budget ran out.
+  *Affected:* apps that count on reconnects to ride out a misconfigured
+  endpoint. *Keep 6.x:* not configurable; observe `closeDisposition` and
+  reconnect from your own policy.
 - [ ] **Persistent cache format 5.** A cache directory written by 6.x is reset
   on first open, so the first launch after the upgrade starts with an empty
   cache. Every `get(_:)` verifies the body's byte count and SHA-256 digest; a
@@ -808,7 +898,9 @@ Each of these fails to compile with a message naming the replacement.
 guide. It also lists two entries that need no source change:
 `DownloadTransferPack.init` and `WebSocketReconnectPack.init` are reported as
 removed because each gained a defaulted parameter (`acceptableStatusCodes:`
-and `stabilityInterval:`); existing call sites compile unchanged. The
+and `stabilityInterval:`); existing call sites compile unchanged. The type
+change of `MultipartPart.headers` appears twice, once for the property and
+once for its `Get()` accessor; one source change covers both. The
 remaining entries it prints are `package` declarations that applications
 cannot reach.
 
@@ -822,11 +914,13 @@ runs the comparison and fails on any breaking change that is not listed there.
 1. Update call sites that the compiler reports as unavailable.
 2. Add the new cases to exhaustive switches over `NetworkError`,
    `NetworkErrorCategory`, `TimeoutReason`, `ReachabilityReason`,
-   `DownloadError` and `PersistentResponseCacheEvictionReason`.
+   `DownloadError`, `PersistentResponseCacheEvictionReason`,
+   `ResumableUploadError` and `WebSocketCloseDisposition`.
 3. Replace `.underlying` domain and code checks with the new cases, including
    checks for the three cellular `URLError` codes.
 4. Review the three `advanced` defaults and the WebSocket stability interval
    against your server's behavior.
-5. Review download endpoints that answer outside `2xx`.
+5. Review download endpoints that answer outside `2xx`, and code that reads
+   multipart part headers as a dictionary.
 6. Work through the
    [runtime behavior checklist](#runtime-behavior-changes-without-compiler-diagnostics).

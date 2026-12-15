@@ -192,9 +192,9 @@ policy would have followed it from the source without removing anything, so an
 HTTPS-to-HTTP downgrade or a cross-origin target still carrying a credential header
 restarts from the source URL instead. A target can also stop answering while the transfer
 waits — a signed URL expires, a mirror rotates. When the target refuses the resumed
-request with a status other than `408`, `429`, or `5xx`, the task does not fail: it
-restarts from the source URL at once, which redirects to a fresh target. A busy target is
-retried like any busy server.
+request with a status other than `408`, `429`, or a `5xx` that is retried (see "HTTP
+status validation" below), the task does not fail: it restarts from the source URL at
+once, which redirects to a fresh target. A busy target is retried like any busy server.
 
 An automatic retry uses resume data the same way. When a failed attempt produced resume
 data, the retry continues the transfer from that point instead of restarting from byte 0,
@@ -222,7 +222,8 @@ only for the backoff delay.
 A finished attempt is admitted only when its HTTP status is in
 `DownloadTransferPack(acceptableStatusCodes:)` (default `200..<300`). The response body of
 any other status is never staged or moved to the destination. `408`, `416`, `429`, and
-`5xx` are retried under ``DownloadRetryPack`` and end as
+`5xx` are retried under ``DownloadRetryPack`` — except `501`, `505`, `506`, `508`, `510`,
+and `511`, which answer every attempt the same way — and end as
 ``DownloadError/maxRetriesExceeded(lastError:)`` when the budget runs out; every other
 unacceptable status fails at once with ``DownloadError/unacceptableStatusCode(_:)``. A
 resumed attempt refused for its stale resume point restarts from the source instead, as

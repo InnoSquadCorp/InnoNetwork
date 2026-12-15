@@ -131,13 +131,15 @@ it, so a failure cannot be transient for one of them and terminal for another.
 The circuit breaker reads the same rule for an unclassified transport error and
 adds rules of its own: a TLS failure counts only when
 ``CircuitBreakerPolicy/countsTransportSecurityFailures`` is `true`, even one
-that is not transient, and a `4xx` response, a device without a network path,
+that is not transient, and a `4xx` response, a permanent `5xx` response
+(`501`, `505`, `506`, `508`, `510`, `511`), a device without a network path,
 and a failure while a request credential is prepared are not counted. The last
 column of the table shows the result.
 
 | Case | ``NetworkError/category`` | Transient | Counts toward the circuit breaker |
 |------|---------------------------|-----------|-----------------------------------|
-| `.statusCode` with `5xx` | `.statusCode` | Yes | Yes |
+| `.statusCode` with a `5xx` other than `501`, `505`, `506`, `508`, `510`, and `511` | `.statusCode` | Yes | Yes |
+| `.statusCode` with `501`, `505`, `506`, `508`, `510`, or `511` | `.statusCode` | No | No; like a `4xx` response, it is excluded from the rolling window |
 | `.statusCode` with `408` or `429` | `.statusCode` | Yes | No; a `4xx` response is excluded from the rolling window |
 | `.statusCode` with any other status | `.statusCode` | No | No |
 | `.underlying` (not a cancellation) | `.transport` | Yes, except a deterministic `URLError` (below) | Yes, except a deterministic `URLError` and an unreconcilable `304`, which is raised after the `304` was recorded as a success. A TLS failure, including a deterministic certificate failure, counts only when the policy counts transport-security failures |

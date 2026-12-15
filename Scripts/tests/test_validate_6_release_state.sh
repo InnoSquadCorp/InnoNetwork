@@ -82,12 +82,12 @@ cp "$scratch/superseded-record.md" "$scratch/docs/releases/6.1.0.md"
 # The actual historical layout predates the encoded-request inventory. Do not
 # create a synthetic old-layout/new-inventory tree and call it historical.
 sed '/<!-- encoded-request-/d' "$repo_root/API_STABILITY.md" > "$scratch/API_STABILITY.md"
-# The working tree carries the unreleased 7.0 draft inventory (1,769 / 369 /
-# 1,367); the historical layout predates both it and the 6.1 inventory.
-sed 's/1,769/1,702/g;s/| 369 |/| 307 |/g;s/1,367/1,362/g' \
+# The working tree carries the unreleased 7.0 draft inventory (1,771 / 370 /
+# 1,368); the historical layout predates both it and the 6.1 inventory.
+sed 's/1,771/1,702/g;s/| 370 |/| 307 |/g;s/1,368/1,362/g' \
   "$repo_root/Scripts/symbols/README.md" > "$scratch/Scripts/symbols/README.md"
-sed 's/1769/1702/g' "$repo_root/Scripts/symbols/budgets.tsv" > "$scratch/Scripts/symbols/budgets.tsv"
-sed 's/1769/1702/g;s/369/307/g;s/1367/1362/g' \
+sed 's/1771/1702/g' "$repo_root/Scripts/symbols/budgets.tsv" > "$scratch/Scripts/symbols/budgets.tsv"
+sed 's/1771/1702/g;s/370/307/g;s/1368/1362/g' \
   "$repo_root/Scripts/symbols/tier-budgets.tsv" > "$scratch/Scripts/symbols/tier-budgets.tsv"
 # Historical fixture must also retain the pre-rename companion owner/version.
 for path in docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md; do
@@ -126,13 +126,13 @@ assert_scope_change_rejected() {
 assert_scope_change_rejected docs/releases/6.0.0.md \
   's/1,702 declarations/1,407 declarations/g' 'the superseded 6.0 API count'
 assert_scope_change_rejected Scripts/symbols/budgets.tsv \
-  's/1702/1407/g;s/1764/1407/g;s/1769/1407/g' 'an outdated API budget'
+  's/1702/1407/g;s/1764/1407/g;s/1771/1407/g' 'an outdated API budget'
 assert_scope_change_rejected Scripts/symbols/tier-budgets.tsv \
-  's/1362/1068/g;s/1364/1068/g;s/1367/1068/g' 'an outdated provisional tier budget'
+  's/1362/1068/g;s/1364/1068/g;s/1368/1068/g' 'an outdated provisional tier budget'
 assert_scope_change_rejected Scripts/symbols/budgets.tsv \
-  's/1769/1770/g' 'an unapproved runtime inventory increase'
+  's/1771/1772/g' 'an unapproved runtime inventory increase'
 assert_scope_change_rejected Scripts/symbols/tier-budgets.tsv \
-  's/369/370/g' 'an unapproved Stable inventory increase'
+  's/370/371/g' 'an unapproved Stable inventory increase'
 assert_scope_change_rejected Scripts/symbols/tier-budgets.tsv \
   's/33/34/g' 'an unapproved SPI inventory increase'
 printf '\nTOTAL\t9999\n' >> "$scratch/Scripts/symbols/budgets.tsv"

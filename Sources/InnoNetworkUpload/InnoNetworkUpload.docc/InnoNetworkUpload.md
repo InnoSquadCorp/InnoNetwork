@@ -178,7 +178,12 @@ credentials and pre-signed URLs belong in the adapter's fresh request path, not
 in the checkpoint.
 
 Cancellation or process interruption leaves the last server-confirmed offset
-available for the next invocation. A changed file fails closed before the old
+available for the next invocation. When the server no longer knows a stored
+session, throw ``ResumableUploadError/sessionExpired`` from the adapter's
+`probe`, for example on `404` or `410`: the engine removes the checkpoint and
+uploads the file again in a new session within the same call. It restarts once
+per call; if the new session is reported expired too, the call throws
+``ResumableUploadError/sessionExpired`` and leaves no checkpoint. A changed file fails closed before the old
 session is reused. Snapshot files are mode `0600` and removed on success,
 failure, or cancellation. Adapter finalization must be idempotent for a session
 and file identity: once the server reports success, checkpoint removal is

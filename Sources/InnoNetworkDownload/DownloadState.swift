@@ -90,7 +90,8 @@ public enum DownloadError: Error, Sendable {
     /// acceptable set and another attempt cannot change that answer, for
     /// example `403` for an expired signed URL or `404` for a missing object.
     /// Nothing is written to the destination. Statuses that another attempt
-    /// can clear (`408`, `416`, `429`, `5xx`) are retried instead and end as
+    /// can clear (`408`, `416`, `429`, and `5xx` except `501`, `505`, `506`,
+    /// `508`, `510`, and `511`) are retried instead and end as
     /// ``maxRetriesExceeded(lastError:)`` when the budget runs out. A resumed
     /// attempt refused for its stale resume point, by a `416` or by the
     /// redirect target it continued at, restarts from the source URL at once

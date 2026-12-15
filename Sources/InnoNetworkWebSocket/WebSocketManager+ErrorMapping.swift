@@ -39,7 +39,8 @@ extension WebSocketManager {
             .handshakeForbidden,
             .handshakeServerUnavailable,
             .handshakeTransientNetwork,
-            .handshakeTerminalHTTP:
+            .handshakeTerminalHTTP,
+            .handshakeTerminalNetwork:
             return makeFailureError(closeDisposition: closeDisposition)
         case .transportFailure(let error):
             return error
@@ -80,7 +81,7 @@ extension WebSocketManager {
                     message: "WebSocket handshake failed with retryable server response."
                 )
             )
-        case .handshakeTransientNetwork(let error):
+        case .handshakeTransientNetwork(let error), .handshakeTerminalNetwork(let error):
             return .connectionFailed(error)
         case .handshakeTerminalHTTP(let statusCode):
             return .connectionFailed(

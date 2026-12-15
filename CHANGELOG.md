@@ -48,6 +48,13 @@ Versioning.
   `DownloadManager` throws `NetworkError.configuration(reason: .invalidRequest(_:))`
   for any other set.
 - Add `WebSocketReconnectPack(stabilityInterval:)`.
+- Add `WebSocketCloseDisposition.handshakeTerminalNetwork(_:)` for a handshake
+  network error that a reconnect cannot cure.
+- Add `ResumableUploadError.sessionExpired`. An adapter throws it from
+  `probe` when the server no longer knows the session, and the engine uploads
+  the file again in a new session within the same call, once.
+- Make `HTTPHeaders` `Equatable`: equal values hold the same fields in the
+  same order, with names spelled the same.
 - Verify persistent-cache bodies against a recorded byte count and SHA-256
   digest, reported as `PersistentResponseCacheEvictionReason.bodyIntegrityMismatch`.
 
@@ -79,7 +86,10 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   certificate, a refused credential, a local file or size limit), except that
   a certificate failure still counts when the policy counts transport-security
   failures, and a device without a network path no longer counts toward any
-  host's breaker.
+  host's breaker. `501`, `505`, `506`, `508`, `510` and `511` are not
+  transient either: they are not retried, the breaker treats them like a
+  `4xx`, downloads fail at once with `unacceptableStatusCode(_:)`, and a
+  refresh endpoint that answers one keeps `.statusCode`.
 - `NetworkError.isUserVisible` is `false` for a request credential contract
   the integrating code got wrong.
 - `waitsForNetworkChanges` defers a retry only after a connectivity failure,
@@ -128,6 +138,15 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   window is measured on the monotonic clock as well, where 6.x used the wall
   clock. `successfulReconnectCount` counts manager reconnects but never a
   first connection.
+- A WebSocket handshake that cannot succeed no longer reconnects. A `2xx` or
+  `3xx` without an upgrade and a permanent `5xx` end in
+  `handshakeTerminalHTTP(_:)`; an untrusted certificate, a refused credential,
+  a malformed or unsupported URL, an App Transport Security block or a redirect
+  loop ends in `handshakeTerminalNetwork(_:)`.
+- `MultipartPart.headers` and `MultipartStreamingEvent.partStarted(headers:)`
+  are `HTTPHeaders` instead of `[String: String]`, so part header names are
+  looked up case-insensitively and a repeated field keeps every value in wire
+  order.
 - The persistent cache index format is version 5; a 6.x cache directory is
   reset on first open. Opening drops an entry whose body file has the wrong
   length and removes staging files a crash left behind.

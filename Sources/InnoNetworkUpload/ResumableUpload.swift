@@ -9,6 +9,14 @@ public enum ResumableUploadError: Error, Sendable, Equatable {
     case fileChanged
     /// Another invocation owns this upload ID. Retry only after it has finished.
     case uploadAlreadyInProgress
+    /// The server no longer knows the upload session, for example because it
+    /// expired or was purged. An adapter throws this from
+    /// ``ResumableUploadAdapting/probe(sessionIdentifier:request:fileSize:)``;
+    /// the engine then discards the checkpoint and uploads the file again in
+    /// a new session within the same call. When a session the engine created
+    /// in that call is reported expired as well, the engine discards it and
+    /// throws this error instead of starting another.
+    case sessionExpired
 }
 
 /// Durable, credential-free state for a server-negotiated resumable upload.
@@ -90,6 +98,11 @@ public protocol ResumableUploadAdapting: Sendable {
     ) async throws -> String
 
     /// Returns the next byte offset durably accepted by the server.
+    ///
+    /// Throw ``ResumableUploadError/sessionExpired`` when the server reports
+    /// that the session no longer exists (for example `404` or `410`), so the
+    /// engine starts the upload again in a new session instead of failing
+    /// every later attempt on the dead one.
     func probe(sessionIdentifier: String, request: URLRequest, fileSize: Int64) async throws -> Int64
 
     /// Uploads `range` and returns the next byte offset durably accepted by the server.
@@ -188,34 +201,37 @@ public struct ResumableUploadEngine: Sendable {
         let identity = (size: snapshot.size, sha256: snapshot.sha256)
         try Task.checkCancellation()
         var checkpoint: ResumableUploadCheckpoint
+        let createdSession: Bool
         if let stored = try await checkpointStore.load(uploadID: uploadID) {
             guard stored.fileSize == identity.size, stored.fileSHA256 == identity.sha256 else {
                 throw ResumableUploadError.fileChanged
             }
             checkpoint = stored
+            createdSession = false
         } else {
-            try Task.checkCancellation()
-            let session = try await adapter.createSession(
+            checkpoint = try await createCheckpoint(
+                uploadID: uploadID,
                 request: request,
                 fileSize: identity.size,
                 fileSHA256: identity.sha256
             )
-            checkpoint = ResumableUploadCheckpoint(
-                uploadID: uploadID,
-                sessionIdentifier: session,
-                fileSize: identity.size,
-                fileSHA256: identity.sha256,
-                confirmedOffset: 0
-            )
-            try await checkpointStore.save(checkpoint)
+            createdSession = true
         }
 
-        try Task.checkCancellation()
-        let probed = try await adapter.probe(
-            sessionIdentifier: checkpoint.sessionIdentifier,
-            request: request,
-            fileSize: identity.size
-        )
+        let probed: Int64
+        do {
+            probed = try await probeSession(of: checkpoint, request: request)
+        } catch ResumableUploadError.sessionExpired where !createdSession {
+            // The stored session expired on the server and its checkpoint is
+            // gone. Upload the file again in a new session, once per call.
+            checkpoint = try await createCheckpoint(
+                uploadID: uploadID,
+                request: request,
+                fileSize: identity.size,
+                fileSHA256: identity.sha256
+            )
+            probed = try await probeSession(of: checkpoint, request: request)
+        }
         try Self.validate(offset: probed, fileSize: identity.size)
         checkpoint.confirmedOffset = probed
         try await checkpointStore.save(checkpoint)
@@ -267,6 +283,51 @@ public struct ResumableUploadEngine: Sendable {
             bytesConfirmed: identity.size,
             fileSHA256: identity.sha256
         )
+    }
+
+    /// Opens a new server session for the file and persists its checkpoint at
+    /// offset zero.
+    private func createCheckpoint(
+        uploadID: String,
+        request: URLRequest,
+        fileSize: Int64,
+        fileSHA256: String
+    ) async throws -> ResumableUploadCheckpoint {
+        try Task.checkCancellation()
+        let session = try await adapter.createSession(
+            request: request,
+            fileSize: fileSize,
+            fileSHA256: fileSHA256
+        )
+        let checkpoint = ResumableUploadCheckpoint(
+            uploadID: uploadID,
+            sessionIdentifier: session,
+            fileSize: fileSize,
+            fileSHA256: fileSHA256,
+            confirmedOffset: 0
+        )
+        try await checkpointStore.save(checkpoint)
+        return checkpoint
+    }
+
+    /// Asks the server where the checkpoint's session resumes. A session the
+    /// server reports expired can never resume, so its checkpoint is removed
+    /// before ``ResumableUploadError/sessionExpired`` propagates.
+    private func probeSession(
+        of checkpoint: ResumableUploadCheckpoint,
+        request: URLRequest
+    ) async throws -> Int64 {
+        try Task.checkCancellation()
+        do {
+            return try await adapter.probe(
+                sessionIdentifier: checkpoint.sessionIdentifier,
+                request: request,
+                fileSize: checkpoint.fileSize
+            )
+        } catch ResumableUploadError.sessionExpired {
+            try await checkpointStore.remove(uploadID: checkpoint.uploadID)
+            throw ResumableUploadError.sessionExpired
+        }
     }
 
     private static func validate(offset: Int64, fileSize: Int64) throws {

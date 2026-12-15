@@ -6,6 +6,6 @@ download.allowlist	96
 openapi.allowlist	36
 testsupport.allowlist	84
 trust.allowlist	17
-upload.allowlist	111
-websocket.allowlist	164
-TOTAL	1769
+upload.allowlist	112
+websocket.allowlist	165
+TOTAL	1771

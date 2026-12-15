@@ -338,6 +338,11 @@ must use one shared engine family or externally coordinate multiple engines and
 processes. Direct checkpoint mutations must not overlap an engine-owned ID.
 Ownership spans snapshot creation through finalization and checkpoint cleanup;
 failure/cancellation releases ownership without deleting the confirmed offset.
+`ResumableUploadError.sessionExpired` is the Provisionally Stable signal an
+adapter throws from `probe` when the server no longer knows the session. The
+engine removes the checkpoint and starts one new session within the same
+invocation; a second expiry in that invocation is rethrown with no checkpoint
+left behind.
 
 For the provisional streaming contract, an invalid cursor is a fail-closed
 attempt state: it suppresses both cursor-bearing and cursorless reconnects
@@ -675,8 +680,8 @@ below keeps the high-level compatibility classification readable. Historical
 5.x HLS sections document the migration source but are no longer included in
 the current machine-checked inventory.
 
-The machine-checked snapshot currently partitions all 1,769 declarations into
-369 Stable consumer declarations, 1,367 Provisionally Stable consumer
+The machine-checked snapshot currently partitions all 1,771 declarations into
+370 Stable consumer declarations, 1,368 Provisionally Stable consumer
 declarations, and 33 opt-in SPI declarations. The three sets are disjoint and
 exhaustive. `Scripts/symbols/stable-rules.tsv` maps the Stable ledger to symbol
 paths, while the compiler-authored SPI flag is snapshotted in
@@ -1229,7 +1234,10 @@ requires `@_spi` import.
 - `WebSocketCloseDisposition` is **Stable**; the observation property is
   SemVer-protected. Additional enum cases may be added in minor releases
   as new close-code classifications are formalised, but existing cases
-  remain source-compatible.
+  remain source-compatible. 7.0 adds `handshakeTerminalNetwork(_:)` for a
+  handshake network error that a reconnect cannot cure; like
+  `handshakeTerminalHTTP(_:)`, which now also covers a `2xx` or `3xx` without
+  an upgrade and the permanent `5xx` statuses, it does not reconnect.
 - `WebSocketPingContext` and `WebSocketPongContext` public fields are stable
   because they are payloads of stable heartbeat events; their package-scoped
   initializers are construction details owned by the library.

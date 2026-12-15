@@ -112,7 +112,8 @@ package final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
     /// original request, and the target refuses it with anything but a busy
     /// status. A target taken from resume data can stop answering while the
     /// transfer waits, as a signed URL that expires does. A busy target
-    /// (`408`, `429`, `5xx`) is retried under the ordinary rules instead.
+    /// (`408`, `429`, or a transient `5xx`) is retried under the ordinary
+    /// rules instead.
     private static func isStaleResume(statusCode: Int, downloadTask: any DownloadURLTask) -> Bool {
         guard let currentRequest = downloadTask.currentRequest,
             currentRequest.value(forHTTPHeaderField: "Range") != nil
@@ -495,8 +496,9 @@ package enum DownloadHTTPStatusFailure {
     /// Statuses another attempt can clear. Every other unacceptable status
     /// is deterministic for the same request and fails the task at once.
     ///
-    /// - `408`, `429`, `500...599`: request timeout, throttling, and
-    ///   server-side failures.
+    /// - `408`, `429`, and `5xx` except `501`, `505`, `506`, `508`, `510`
+    ///   and `511`: request timeout, throttling, and server-side failures,
+    ///   by the same rule the core request retry applies.
     /// - `416`: only a range request can be answered this way, and only an
     ///   attempt rebuilt from resume data sends one. Such a refusal arrives
     ///   in ``staleResumeDomain`` and restarts at once; a `416` to a request
@@ -505,15 +507,11 @@ package enum DownloadHTTPStatusFailure {
         statusCode == 416 || reportsBusyServer(statusCode: statusCode)
     }
 
-    /// Statuses that report a busy or failing server: `408`, `429`, and
-    /// `500...599`.
+    /// Statuses that report a busy or failing server: `408`, `429`, and a
+    /// `5xx` that another attempt can clear. A permanent server failure such
+    /// as `501 Not Implemented` is reproduced by every attempt.
     package static func reportsBusyServer(statusCode: Int) -> Bool {
-        switch statusCode {
-        case 408, 429, 500...599:
-            return true
-        default:
-            return false
-        }
+        NetworkError.isTransientStatusCode(statusCode)
     }
 }
 

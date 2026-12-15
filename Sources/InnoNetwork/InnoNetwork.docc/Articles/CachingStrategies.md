@@ -207,7 +207,8 @@ do {
 ```
 
 An open circuit is a local decision, so the built-in retry policy does not
-retry it. The breaker counts `5xx` responses, timeouts, reachability failures,
+retry it. The breaker counts `5xx` responses other than `501`, `505`, `506`,
+`508`, `510`, and `511`, timeouts, reachability failures,
 and unclassified transport errors. It does not count a policy rejection — a
 response over the body limit, or a full admission or rate-limit queue — or an
 authentication failure, because neither is evidence about the host's health.

@@ -222,9 +222,10 @@ circuit breaker, and ``NetworkErrorSummary/recovery`` all use it.
 | Response over the body limit | Retried; counted against the host | Not retried; not counted |
 | Open circuit, full rate-limit or admission queue | Retried | Not retried |
 | Session that cannot be renewed | Retried when the refresh error arrived as `.underlying` | Not retried (`.authentication(.refreshFailed)`) |
-| Refresh that failed on the network or with `408`, `429`, or `5xx` | Retried | Retried (unchanged) |
+| Refresh that failed on the network or with `408`, `429`, or a transient `5xx` | Retried | Retried (unchanged) |
 | The same refresh before the first attempt of a `.required` request, or for a stream | Not retried | Retried |
 | Deterministic `URLError`: ATS block, malformed or unsupported URL, redirect loop, untrusted certificate, refused credential, local file or size limit | Retried; counted against the host (a certificate failure only when the policy counts transport-security failures) | Not retried; not counted (a certificate failure still counts when the policy counts transport-security failures) |
+| `501`, `505`, `506`, `508`, `510`, or `511`, including from the refresh endpoint | Retried; counted against the host | Not retried; not counted |
 | Device without a network path (``ReachabilityReason/notConnectedToInternet``, ``ReachabilityReason/cellularDataUnavailable``) | Counted against every host | Not counted (still retried) |
 | `waitsForNetworkChanges: true` | Waited before every retry | Waits only after a connectivity failure |
 
@@ -235,6 +236,14 @@ network. It now applies only after `.reachability` — including
 failure. Streaming handshakes and download retries use the same connectivity
 table. `URLError.cannotConnectToHost` is a connection timeout, not a
 connectivity failure, so a retry after it goes straight to backoff.
+
+`501 Not Implemented`, `505 HTTP Version Not Supported`, `506 Variant Also
+Negotiates`, `508 Loop Detected`, `510 Not Extended`, and `511 Network
+Authentication Required` answer every attempt of a request the same way, so
+they are no longer transient. Every other `5xx`, including `500`, `502`, `503`,
+`504`, and the `52x` statuses of CDNs, still is. A refresh endpoint that
+answers one of the six keeps `.statusCode` and is not reported as a failed
+renewal. Download retries and WebSocket handshakes apply the same rule.
 
 A custom ``RetryPolicy`` sees the new cases in
 ``RetryPolicy/shouldRetry(error:retryIndex:request:response:)``. If it retried
@@ -313,6 +322,20 @@ requires a source change.
 Cache, request coalescing, and custom execution policies still do not apply to
 streams. See <doc:StreamingGuide>.
 
+## Multipart response part headers
+
+``MultipartPart/headers`` and
+``MultipartStreamingEvent/partStarted(headers:)`` are ``HTTPHeaders`` instead
+of `[String: String]`. 6.x matched names exactly and kept only the last value
+of a header that repeats in one part; 7.0 keeps every field in wire order and
+looks names up case-insensitively. Subscript reads compile unchanged and join
+repeated values with `, `; read each value with
+``HTTPHeaders/values(for:)``, iterate ``HTTPHeader`` values instead of
+`(name, value)` pairs, and use ``HTTPHeaders/dictionary`` where a
+`[String: String]` is still needed. ``HTTPHeaders`` is now `Equatable`: two
+values are equal when they hold the same fields in the same order, with names
+spelled the same.
+
 ## Other products
 
 The optional products change in the same release. Their own documentation
@@ -333,12 +356,22 @@ catalogs describe the new behavior:
   and `pause(_:)` issued during a retry wait takes effect. A retry waits for a
   network change only after a connectivity failure from the core module's
   table, so a retry after `URLError.cannotConnectToHost` goes straight to
-  backoff.
+  backoff. `408`, `416`, `429`, and `5xx` are retried, except the permanent
+  `501`, `505`, `506`, `508`, `510`, and `511`.
+- **InnoNetworkUpload** adds `ResumableUploadError.sessionExpired`. An adapter
+  throws it from `probe(sessionIdentifier:request:fileSize:)` when the server
+  no longer knows the session; the engine removes the checkpoint and uploads
+  the file again in a new session within the same call, once.
 - **InnoNetworkWebSocket** adds `WebSocketReconnectPack(stabilityInterval:)`
   (default 10 s, measured on the monotonic clock). A connection that drops
   before the interval continues the earlier reconnect budget instead of
   resetting it; `.infinity` never resets it. The `maxTotalDuration` reconnect
-  window is measured on the monotonic clock as well.
+  window is measured on the monotonic clock as well. A handshake that cannot
+  succeed no longer reconnects: a `2xx` or `3xx` without an upgrade and the
+  permanent `5xx` statuses end in `.handshakeTerminalHTTP(_:)`, and an
+  untrusted certificate, a refused credential, a malformed or unsupported URL,
+  an App Transport Security block, or a redirect loop ends in the new
+  `WebSocketCloseDisposition.handshakeTerminalNetwork(_:)`.
 - **InnoNetworkPersistentCache** verifies the byte count and SHA-256 digest of
   every stored body, adds
   `PersistentResponseCacheEvictionReason.bodyIntegrityMismatch`, and uses
@@ -361,6 +394,7 @@ with more detail.
 | Only a session that cannot be renewed becomes `.authentication(.refreshFailed)`, which is not retried, for the proactive refresh and the replay after a `401` alike. | Refresh closures that throw their own error type for a network problem | Rethrow the `URLError` or ``NetworkError`` |
 | A credential provider's transient transport failure keeps its secret-free classification, is retried, and does not use up the request's single renewal. | ``RequestSecurity`` providers that call a backend | Throw your own error type from the provider |
 | Policy rejections and authentication failures are not retried by the built-in policy or counted by the circuit breaker. | Apps that relied on an automatic retry after them | A custom ``RetryPolicy`` for the retry; breaker counting cannot be restored |
+| `501`, `505`, `506`, `508`, `510`, and `511` are not transient: the built-in policy and download retries skip them, recovery is `.doNotRetry`, the circuit breaker treats them like a `4xx`, and a WebSocket handshake that receives one fails instead of reconnecting. | Apps that relied on a retry after them | A custom ``RetryPolicy`` for the retry; the breaker, download, and handshake rules cannot be restored |
 | A deterministic `URLError` (ATS block, malformed URL, redirect loop, untrusted certificate, refused credential, local file or size limit) is not transient: the built-in policy does not retry it, recovery `.doNotRetry`, and the circuit breaker does not count it unless it is a certificate failure and the policy counts transport-security failures. | Apps that relied on a retry after them | A custom ``RetryPolicy`` for the retry; breaker counting cannot be restored |
 | A device without a network path (``ReachabilityReason/notConnectedToInternet``, ``ReachabilityReason/cellularDataUnavailable``) no longer counts toward the circuit breaker; it is still retried. | Apps that relied on the breaker tripping while offline | Not configurable: the breaker excludes it whatever the ``RetryPolicy`` |
 | ``NetworkError/isUserVisible`` is `false` for a request credential contract the code got wrong (invalid requirements, origin mismatch, credential conflict, unsupported execution). | UI that shows every user-visible error | Not configurable; route sign-in on ``NetworkRecoveryDisposition/reauthenticate`` |
@@ -400,10 +434,12 @@ Each of these fails to compile with a message naming the replacement.
 1. Update call sites that the compiler reports as unavailable.
 2. Add the new cases to exhaustive switches over ``NetworkError``,
    ``NetworkErrorCategory``, ``TimeoutReason``, ``ReachabilityReason``,
-   `DownloadError`, and `PersistentResponseCacheEvictionReason`.
+   `DownloadError`, `PersistentResponseCacheEvictionReason`,
+   `ResumableUploadError`, and `WebSocketCloseDisposition`.
 3. Replace `.underlying` domain and code checks with the new cases, including
    checks for the three cellular `URLError` codes.
 4. Review the three `advanced` defaults and the WebSocket stability interval
    against your server's behavior.
-5. Review download endpoints that answer outside `2xx`.
+5. Review download endpoints that answer outside `2xx`, and code that reads
+   multipart part headers as a dictionary.
 6. Review each runtime behavior change in the table above.
