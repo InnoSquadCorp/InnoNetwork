@@ -97,9 +97,10 @@ switch, for example — is not stored under the earlier key. An endpoint whose
 cookies change on every response therefore rarely hits the cache. The check
 reads the cookie store, not the cookies that URLSession sent: if the store
 switches to other cookies and back while a request is in flight, that
-request's response can still be stored under the earlier key. Call
-``DefaultNetworkClient/cancelAll()`` before switching accounts to rule this
-out.
+request's response can still be stored under the earlier key.
+``DefaultNetworkClient/cancelAll()`` narrows that window but does not wait for
+requests to finish or keep new ones from starting; to rule it out, give each
+account its own client and cookie store.
 Responses to requests carrying `Authorization` are stored only when the origin
 explicitly permits it with `Cache-Control: public`, `must-revalidate`, or
 `s-maxage`.
