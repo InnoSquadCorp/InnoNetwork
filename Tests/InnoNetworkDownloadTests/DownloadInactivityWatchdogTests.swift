@@ -420,6 +420,45 @@ struct DownloadInactivityWatchdogTests {
         await harness.manager.shutdown()
     }
 
+    @Test("A pause in flight when the sweep would commit keeps the task paused with its resume data")
+    func pauseInFlightWinsOverReservation() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-pause-in-flight")
+        defer { fixture.cleanup() }
+        let started = try await fixture.startDownload(name: "paused-while-reserved")
+        let harness = fixture.harness
+        let identifier = started.identifier
+        let resumeData = Data("resume-of-paused-while-reserved".utf8)
+        started.urlTask.suspendCancelByProducingResumeData()
+        await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+        try await Task.sleep(for: fixture.sweepTimeout * 3)
+
+        // Once the sweep has reserved the attempt, a pause takes it and waits
+        // for URLSession's resume data. The pause began first, so it must
+        // win: the sweep may not cancel the attempt and remove the record.
+        let pause = WatchdogProbe<Task<Void, Never>>()
+        let pauseWaitsForResumeData = WatchdogProbe<Bool>()
+        await harness.manager.setInactivitySweepObserver { point in
+            guard point == .didReserveCancellation(taskIdentifier: identifier) else { return }
+            await pause.set(Task { await harness.manager.pause(started.task) })
+            await pauseWaitsForResumeData.set(
+                await waitForCancelByProducingResumeDataCount(started.urlTask, atLeast: 1, timeout: 5.0)
+            )
+        }
+        await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+        await harness.manager.setInactivitySweepObserver(nil)
+
+        #expect(await pauseWaitsForResumeData.value == true)
+        started.urlTask.completeCancelByProducingResumeData(with: resumeData)
+        let pauseTask = try #require(await pause.value)
+        await pauseTask.value
+
+        #expect(started.urlTask.cancelCount == 0, "the sweep must not cancel an attempt that a pause owns")
+        #expect(await started.task.state == .paused)
+        #expect(await started.task.resumeData == resumeData)
+        #expect(await harness.store.record(forID: started.task.id) != nil)
+        await harness.manager.shutdown()
+    }
+
     @Test("Bytes reported after the cancellation is committed do not stop it in that sweep")
     func activityAfterCommitStillCancels() async throws {
         let fixture = try WatchdogCommitFixture(label: "inactivity-activity-after-commit")

@@ -287,8 +287,8 @@ extension DownloadManager {
     ///
     /// - Returns: `true` once the attempt's completion admission is closed;
     ///   the caller must then carry the cancellation through. `false` when
-    ///   the attempt revived, ended, or is owned by a journal or another
-    ///   command, with its admission left as it was.
+    ///   the attempt revived, ended, is being paused, or is owned by a
+    ///   journal or another command, with its admission left as it was.
     private func commitInactiveAttemptCancellation(
         _ task: DownloadTask,
         timeout: Duration,
@@ -320,6 +320,13 @@ extension DownloadManager {
         // delivered outcome, and is still silent. The activity check and the
         // commit follow the last await, so a report can only race the commit
         // itself, from the delegate's thread.
+        //
+        // A pause that began before this point owns the attempt even though
+        // the task stays `.downloading` until it has the resume data: it may
+        // not have closed the attempt's admission yet, or it closed it after
+        // this sweep found it closed. Cancelling here would discard the
+        // record and resume data the pause is about to keep. A pause that
+        // begins after the commit yields to the cancellation.
         guard
             transferActivityLedger?.hasDeliveredCompletion(
                 taskIdentifier: expectedTaskIdentifier
@@ -328,6 +335,7 @@ extension DownloadManager {
             let currentURLTask = await runtimeRegistry.urlTask(for: task.id),
             currentURLTask.taskIdentifier == expectedTaskIdentifier,
             !hasRecentActivity(taskIdentifier: expectedTaskIdentifier, timeout: timeout),
+            !managerState.pausingTaskIDs.contains(task.id),
             completionAdmissionGate.commitReservation(
                 taskID: task.id,
                 taskIdentifier: expectedTaskIdentifier
