@@ -72,10 +72,16 @@ the [multi-account registry](#multi-account-registry) below does.
 
 Request coalescing (`RequestCoalescingPolicy`) keys requests by the same
 fingerprint: a request joins an in-flight transport only when the cookie
-store adds the same cookies to it, so a request made after an account switch
-does not receive the response to a request sent with the previous account's
-cookies. Listing `Cookie` in `excludedHeaderNames` leaves these cookies out
-of the coalescing key as well.
+store held the same cookies when both were keyed, so a request made after an
+account switch does not join a transport keyed under the previous account.
+The key reads the cookie store, not the cookies that URLSession sends, and a
+transport can wait for rate limiting or admission before it is sent. If the
+app switches accounts during that wait, the transport goes out with the new
+account's cookies and every request that joined it receives that account's
+response; after a switch back, a request keyed under the first account can
+still join it. The multi-account registry rules this out too. Listing
+`Cookie` in `excludedHeaderNames` leaves these cookies out of the coalescing
+key.
 
 ## Cookie-free clients
 

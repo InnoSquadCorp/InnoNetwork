@@ -370,9 +370,14 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   a transport already sent with the previous account's cookies, receive that
   account's response, and store it under the new account's cache key. The
   coalescing key now includes a SHA-256 fingerprint of the cookies that the
-  store adds, so only requests sent with the same cookies share a transport.
-  Listing `Cookie` in `RequestCoalescingPolicy.excludedHeaderNames` leaves
-  these cookies out of the key as well.
+  store holds when a request is keyed, so only requests keyed with the same
+  cookies share a transport. The store is read when a request is keyed, not
+  when its transport is sent: a transport that waits for rate limiting or
+  admission across an account switch goes out with the new account's cookies,
+  and every request that joined it, or that joins it after a switch back,
+  receives that response. Listing `Cookie` in
+  `RequestCoalescingPolicy.excludedHeaderNames` leaves these cookies out of
+  the key as well.
 - Keep a response out of `PersistentResponseCache` when `removeAll()`,
   `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
   being stored. The store wrote its body file and added its entry after the

@@ -107,8 +107,8 @@ extension RequestExecutor {
                     request: identityRequest,
                     policy: configuration.requestCoalescingPolicy,
                     // The session adds its stored cookies when it sends the
-                    // request. Callers whose requests would leave with
-                    // different cookies must not share one transport.
+                    // request. Callers keyed while the store held different
+                    // cookies must not share one transport.
                     cookieStoreHeader: cookieStoreHeader(for: identityRequest),
                     refreshLane: refreshLane,
                     cacheMutationGeneration: cacheMutationToken?.generation,

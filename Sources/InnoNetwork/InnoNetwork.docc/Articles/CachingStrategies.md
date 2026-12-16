@@ -190,8 +190,15 @@ let client = DefaultNetworkClient(
 Coalescing shares one raw transport result among identical in-flight requests;
 each waiter still decodes independently. Non-`GET` methods are excluded by the
 default `.getOnly` policy. Requests are identical only when the session's
-cookie store adds the same cookies to them, so a request made after an account
-switch does not join a transport sent with the previous account's cookies.
+cookie store held the same cookies when they were keyed, so a request made
+after an account switch does not join a transport keyed under the previous
+account. Like the store check above, the key reads the cookie store, not the
+cookies that URLSession sends, and a transport can wait for rate limiting or
+admission before it is sent. If the account switches during that wait, the
+transport goes out with the new account's cookies and every request that
+joined it receives that response; after a switch back, a request keyed under
+the first account can still join it. Give each account its own client and
+cookie store to rule this out.
 
 Use ``CircuitBreakerPolicy`` when repeated per-host failures should short-circuit
 before transport:
