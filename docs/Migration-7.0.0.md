@@ -545,6 +545,10 @@ the new case.
 - The index format is version 5. A cache directory written by 6.x is reset on
   first open: the index and bodies are removed and the cache starts empty. The
   key file and unrelated files are kept.
+- A request that carries cookies from the client's cookie store has a
+  credential-like key, so with the default
+  `storesAuthenticatedResponses: false` its response is not stored. See
+  [the checklist](#runtime-behavior-changes-without-compiler-diagnostics).
 
 ## Runtime behavior changes without compiler diagnostics
 
@@ -803,6 +807,41 @@ setting that restores the old behavior, where one exists.
   of one configuration. A custom cache that is a value type is still fenced per
   configuration. *Affected:* apps that share one cache between differently
   configured clients. *Keep 6.x:* use separate cache instances.
+- [ ] **Cookies from the cookie store are part of the cache key.** When the
+  client's `URLSession` adds cookies from its cookie store to a request, the
+  response cache keys the entry by a SHA-256 fingerprint of those cookies and
+  stores a response only while the store still adds the same cookies. 6.x
+  left them out of the key, so after an account switch the next account could
+  be served the previous account's cached response. A request that sets its
+  own `Cookie` header gets no cookies from the store and is keyed by that
+  header alone, as in 6.x. An endpoint whose cookies change on every
+  response, such as a rolling session cookie, now rarely hits the cache, and
+  `PersistentResponseCache` with the default
+  `storesAuthenticatedResponses: false` no longer stores a response to a
+  request that carries cookies from the store. `ResponseCacheKey.headers`
+  gains a `cookie-store` entry for these requests, so a key built by hand no
+  longer matches their entries; `invalidateTargetURI(_:)` still removes them.
+  *Affected:* apps that cache responses to requests that carry cookies from a
+  cookie store; custom caches that read or persist `ResponseCacheKey.headers`.
+  *Keep 6.x:* not configurable; `storesAuthenticatedResponses: true` lets
+  `PersistentResponseCache` store these responses, keyed by an HMAC of the
+  fingerprint.
+- [ ] **Coalesced requests share a transport only with the same cookies.**
+  With `RequestCoalescingPolicy` enabled, the coalescing key includes a
+  SHA-256 fingerprint of the cookies that the client's `URLSession` adds from
+  its cookie store. 6.x left them out, so a request made after an account
+  switch could join a transport sent with the previous account's cookies and
+  receive that account's response. Requests keyed with different
+  cookie-store cookies now each send their own transport. The key reads the
+  store when a request is keyed, not when its transport is sent: if the
+  account switches while a transport waits for rate limiting or admission,
+  every request that joined it receives the new account's response, and
+  after a switch back a request keyed under the first account can still join
+  it. Give each account its own client and cookie store to rule this out.
+  *Affected:* apps that enable request coalescing and authenticate with
+  cookies from a cookie store. *Keep 6.x:* list `Cookie` in
+  `excludedHeaderNames`; this also leaves a request's own `Cookie` header out
+  of the key, so do it only when every coalesced caller shares one identity.
 - [ ] **A finished WebSocket task replays its outcome.** `events(for:)` on a
   task that has already disconnected or failed yields `.disconnected(_:)` or
   `.error(_:)` once and finishes, and `addEventListener(for:listener:)`

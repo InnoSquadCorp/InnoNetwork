@@ -26,6 +26,14 @@ extension PersistentResponseCache {
                 _ directoryURL: URL,
                 _ maximumByteCount: Int
             ) async throws -> Data
+        /// Stages a body file and returns the SHA-256 digest of the bytes it
+        /// wrote.
+        let bodyWriter:
+            @Sendable (
+                _ storage: AnchoredStorage,
+                _ data: Data,
+                _ fileName: String
+            ) async throws -> Data
 
         init(
             indexReader: (@Sendable (URL) throws -> Data)? = nil,
@@ -36,6 +44,13 @@ extension PersistentResponseCache {
                         _ fileName: String,
                         _ directoryURL: URL,
                         _ maximumByteCount: Int
+                    ) async throws -> Data
+                )? = nil,
+            bodyWriter:
+                (
+                    @Sendable (
+                        _ fileName: String,
+                        _ write: @escaping @Sendable () async throws -> Data
                     ) async throws -> Data
                 )? = nil
         ) {
@@ -74,6 +89,20 @@ extension PersistentResponseCache {
                             maximumByteCount: maximumByteCount
                         )
                     }.value
+                }
+            }
+            if let bodyWriter {
+                // The injected writer decides when the real write runs, so a
+                // test can hold a store while the actor is free to run other
+                // operations.
+                self.bodyWriter = { storage, data, fileName in
+                    try await bodyWriter(fileName) {
+                        try await writeBodyData(data, fileName: fileName, storage: storage)
+                    }
+                }
+            } else {
+                self.bodyWriter = { storage, data, fileName in
+                    try await writeBodyData(data, fileName: fileName, storage: storage)
                 }
             }
         }

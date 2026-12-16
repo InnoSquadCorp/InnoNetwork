@@ -41,6 +41,48 @@ system manages its configuration; pass an explicit `URLSession` built from
 `makeURLSessionConfiguration()` when you need an app-group jar, tenant-specific
 jar, or cookie-free transport.
 
+## Cookies and the response cache
+
+The library's response cache (`CachePack`, `InMemoryResponseCache`,
+`PersistentResponseCache`) keys every entry by the cookies that the session's
+cookie store adds to the request, as a SHA-256 fingerprint; the cookies
+themselves are never part of the key. An app that switches accounts on one
+session therefore does not serve the previous account's cached response, and
+clients that share one cache instance keep their accounts' entries apart. A
+request that sets its own `Cookie` header is keyed by that header alone:
+URLSession sends it as it is and adds no stored cookies.
+
+A response is stored only while the store still adds the cookies that the
+request was keyed with. Two consequences follow:
+
+- An endpoint whose cookies change on every response, such as a rolling
+  session cookie, rarely hits the cache.
+- `PersistentResponseCache` treats these cookies as a credential. With the
+  default `storesAuthenticatedResponses: false` it does not store the
+  response.
+
+The check reads the cookie store when the response is stored, not the cookies
+that URLSession sent with the request. If the app switches to another account
+and back while a request is in flight, signing in and back out included, that
+request's response can still be stored under the first account's key.
+`DefaultNetworkClient.cancelAll()` narrows that window, background refreshes
+included, but it does not wait for requests to finish or keep new ones from
+starting. To rule it out, keep each account's cookies in its own client, as
+the [multi-account registry](#multi-account-registry) below does.
+
+Request coalescing (`RequestCoalescingPolicy`) keys requests by the same
+fingerprint: a request joins an in-flight transport only when the cookie
+store held the same cookies when both were keyed, so a request made after an
+account switch does not join a transport keyed under the previous account.
+The key reads the cookie store, not the cookies that URLSession sends, and a
+transport can wait for rate limiting or admission before it is sent. If the
+app switches accounts during that wait, the transport goes out with the new
+account's cookies and every request that joined it receives that account's
+response; after a switch back, a request keyed under the first account can
+still join it. The multi-account registry rules this out too. Listing
+`Cookie` in `excludedHeaderNames` leaves these cookies out of the coalescing
+key.
+
 ## Cookie-free clients
 
 For SDKs or RPC-style clients that should not persist cookies at all,

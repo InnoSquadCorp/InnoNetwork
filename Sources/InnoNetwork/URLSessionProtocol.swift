@@ -100,6 +100,45 @@ package protocol ChunkedTransferSession: URLSessionProtocol {
     ) async throws -> ChunkedTransfer
 }
 
+/// Package-only capability for a session that adds cookies from a cookie
+/// store to the requests it sends.
+///
+/// The cookies are added after a request leaves the executor, so neither the
+/// response cache nor request coalescing can see them in the request itself.
+/// The executor asks this capability for them and names them in the cache
+/// and coalescing keys, so requests keyed while the store held different
+/// cookies share neither a cached response nor a transport.
+package protocol CookieStoreSession: URLSessionProtocol {
+    /// The `Cookie` header value that this session's cookie store adds to
+    /// `request` when it is sent, or `nil` when the store adds none.
+    func cookieStoreHeaderValue(for request: URLRequest) -> String?
+}
+
+extension URLSession: CookieStoreSession {
+    package func cookieStoreHeaderValue(for request: URLRequest) -> String? {
+        // URLSession adds stored cookies only when both the session and the
+        // request allow it, and only to a request without its own `Cookie`
+        // header: that header, even an empty one, replaces them on the wire.
+        // The key then names the cookies sent through that header alone; a
+        // key that also named the store would keep a response that the origin
+        // later refused to let a cache store for the same cookies, once the
+        // store changed and changed back.
+        guard request.httpShouldHandleCookies,
+            request.value(forHTTPHeaderField: "Cookie") == nil,
+            let url = request.url
+        else { return nil }
+        let configuration = configuration
+        guard configuration.httpShouldSetCookies,
+            let cookies = configuration.httpCookieStorage?.cookies(for: url),
+            !cookies.isEmpty
+        else {
+            return nil
+        }
+        // The cookies and the order that URLSession sends.
+        return HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]
+    }
+}
+
 /// Response metadata plus the chunk stream produced by a
 /// ``ChunkedTransferSession``.
 package struct ChunkedTransfer: Sendable {

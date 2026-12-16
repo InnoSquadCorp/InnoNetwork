@@ -348,6 +348,58 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   observed. A URL rejected by admission now also reaches the error handler,
   and a subscription still being registered when the task ended receives the
   outcome instead of an empty stream.
+- Key the response cache by the cookies that the client's `URLSession` adds
+  from its cookie store. Those cookies reach the origin without appearing in
+  the request the cache key was built from, so after a cookie-authenticated
+  app switched accounts, the next account was served the previous account's
+  cached response. The key now holds a SHA-256 fingerprint of the cookies that
+  the store adds for the URL, never the cookies themselves, and a response is
+  stored only if the store still adds those cookies when it is stored, so a
+  response the origin answered for another account after a switch, a
+  background refresh included, is not stored under the earlier account's key.
+  The check reads the cookie store, not the cookies a request was sent with,
+  so a switch to another account and back while a request is in flight,
+  signing in and back out included, goes unnoticed. A request that sets its
+  own `Cookie` header gets no cookies from the store and is keyed by that
+  header alone. As a result, an endpoint whose cookies change on every
+  response rarely hits the cache, and `PersistentResponseCache` does not store
+  a response to a request that carries cookies from the store unless
+  `storesAuthenticatedResponses` is `true`.
+- Stop request coalescing from sharing a transport between cookie identities.
+  A request made after the client's cookie store switched accounts could join
+  a transport already sent with the previous account's cookies, receive that
+  account's response, and store it under the new account's cache key. The
+  coalescing key now includes a SHA-256 fingerprint of the cookies that the
+  store holds when a request is keyed, so only requests keyed with the same
+  cookies share a transport. The store is read when a request is keyed, not
+  when its transport is sent: a transport that waits for rate limiting or
+  admission across an account switch goes out with the new account's cookies,
+  and every request that joined it, or that joins it after a switch back,
+  receives that response. Listing `Cookie` in
+  `RequestCoalescingPolicy.excludedHeaderNames` leaves these cookies out of
+  the key as well.
+- Keep a response out of `PersistentResponseCache` when `removeAll()`,
+  `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
+  being stored. The store wrote its body file and added its entry after the
+  removal had returned, so a response of the previous account that was being
+  stored at sign-out was served after `removeAll()`. The store now deletes the
+  body it wrote instead.
+- Let a download that finishes while the inactivity watchdog is about to
+  cancel it complete. The watchdog closed the attempt's completion admission
+  before it checked the attempt a last time, so a file that finished in
+  between was refused and deleted, and bytes reported in between did not stop
+  the cancellation. The attempt now keeps its admission until the watchdog
+  commits to the cancellation, and the watchdog backs out when URLSession
+  reports bytes or the finished file before then. It also backs out when a
+  pause or another command takes the attempt first: a pause that was waiting
+  for its resume data could otherwise end cancelled, its record removed.
+- Leave a running download able to complete when `cancel(_:)`,
+  `cancelAll()`, `pause(_:)` or the inactivity watchdog cannot inspect the
+  completion staging folder. The command refused to act, as it must when it
+  cannot rule out a finished file awaiting recovery, but it had already
+  closed the attempt's completion admission, and a pause had also cancelled
+  the attempt: the finished file was refused and the task stayed
+  `.downloading`. The folder is now inspected before anything changes.
 
 ## [6.1.1] - 2026-10-07
 

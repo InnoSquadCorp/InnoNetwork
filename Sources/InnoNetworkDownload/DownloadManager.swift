@@ -485,7 +485,13 @@ public actor DownloadManager {
         }
     }
 
-    private func isCommitRecoveryProtected(taskID: String) async -> Bool {
+    /// Whether a completion journal, a commit in progress, or a finished
+    /// receipt owns `taskID`, so that no lifecycle command may end it.
+    ///
+    /// A failure to inspect the completion staging area counts as such
+    /// evidence: the task's records are kept rather than risk deleting what a
+    /// later launch needs to recover a finished file.
+    func isCommitRecoveryProtected(taskID: String) async -> Bool {
         if await completionAdmissionGate.hasJournalAfterStaging(taskID: taskID) {
             return true
         }
@@ -516,29 +522,28 @@ public actor DownloadManager {
         }
     }
 
-    /// Claims destructive lifecycle admission for `taskID`. With
-    /// `attemptIdentifier`, only that concrete URLSession attempt is closed,
-    /// so a newer attempt keeps its completion admission.
+    /// Claims destructive lifecycle admission for `taskID`, closing the
+    /// completion admission of every attempt of the task.
+    ///
+    /// The recovery evidence is inspected before the claim closes anything,
+    /// so a failed inspection refuses the claim and leaves a running attempt
+    /// able to deliver its file. Inspecting after the claim would leave that
+    /// attempt's completion refused with nothing to cancel it, and the task
+    /// `.downloading` for good. Evidence that appears between the two comes
+    /// from a completion this process stages, which the gate linearizes with
+    /// the claim.
+    ///
+    /// - Parameter checksRecoveryEvidence: `false` skips the inspection for a
+    ///   caller that already made it before it began, as a pause does before
+    ///   it cancels the attempt.
     func claimDestructiveLifecycle(
         taskID: String,
-        attemptIdentifier: Int? = nil
+        checksRecoveryEvidence: Bool = true
     ) async -> Bool {
-        let admitted: Bool
-        if let attemptIdentifier {
-            admitted = await completionAdmissionGate.claimDestructiveLifecycle(
-                taskID: taskID,
-                taskIdentifier: attemptIdentifier
-            )
-        } else {
-            admitted = await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID)
-        }
-        guard admitted else {
+        if checksRecoveryEvidence, await isCommitRecoveryProtected(taskID: taskID) {
             return false
         }
-        guard !(await isCommitRecoveryProtected(taskID: taskID)) else {
-            return false
-        }
-        return true
+        return await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID)
     }
 
     func commitRecoveryProtectedTaskIDs(

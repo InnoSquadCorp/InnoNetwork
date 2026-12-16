@@ -153,6 +153,17 @@ public actor PersistentResponseCache: ResponseCache {
     private var index: Index
     private var entryIDsByDiskKey: [DiskKey: Set<String>] = [:]
     private var runningTotalBytes: Int
+    /// Keys of the `set` calls whose body write has not returned yet, by
+    /// store number.
+    ///
+    /// The actor is reentrant while a body is being written. A removal that
+    /// runs in that window revokes the stores it covers, so a store cannot
+    /// put back an entry that the caller removed after the store began, as
+    /// when an app clears the cache at sign-out while a response of the
+    /// previous session is still being written.
+    private var pendingStores: [UInt64: DiskKey] = [:]
+    private var revokedPendingStores = Set<UInt64>()
+    private var nextPendingStore: UInt64 = 0
     private var telemetryEvents: PersistentCacheTelemetryBuffer
     /// Cumulative cache hits since this actor was constructed.
     /// Saturates at `Int.max` rather than overflowing.
@@ -519,14 +530,18 @@ public actor PersistentResponseCache: ResponseCache {
         // after the staged body exists. The actor is reentrant while the
         // detached write is suspended, so the rollback snapshot is captured
         // only after the await resumes and includes any intervening mutations.
+        let pendingStore = beginPendingStore(diskKey)
         var rollbackIndex: Index?
         var rollbackRunningTotalBytes: Int?
         do {
-            let bodySHA256 = try await Self.writeBodyData(
-                value.data,
-                fileName: bodyFileName,
-                storage: storage
-            )
+            let bodySHA256 = try await storageIO.bodyWriter(storage, value.data, bodyFileName)
+            guard endPendingStore(pendingStore) else {
+                // `removeAll()` or an invalidation that covers this key ran
+                // while the body was being written. The caller removed what
+                // this store was about to add, so the staged body goes too.
+                removeBody(fileName: bodyFileName)
+                return
+            }
             let entry = Entry(
                 key: diskKey,
                 statusCode: value.statusCode,
@@ -571,6 +586,9 @@ public actor PersistentResponseCache: ResponseCache {
                 removeBody(fileName: fileName)
             }
         } catch {
+            // A failed body write ends its pending store here; one that
+            // failed later already ended it.
+            _ = endPendingStore(pendingStore)
             if let rollbackIndex, let rollbackRunningTotalBytes {
                 index = rollbackIndex
                 entryIDsByDiskKey = Self.makeEntryIDsByDiskKey(from: rollbackIndex)
@@ -584,8 +602,12 @@ public actor PersistentResponseCache: ResponseCache {
     }
 
     /// Remove the entry for `key` from the index and delete its body file.
+    ///
+    /// A ``set(_:_:)`` for the same key that is still writing its body when
+    /// this runs stores nothing.
     public func invalidate(_ key: ResponseCacheKey) async {
         let diskKey = DiskKey(key, normalizer: keyNormalizer)
+        revokePendingStores { $0 == diskKey }
         let matches = entryIDs(matching: diskKey)
         guard !matches.isEmpty else { return }
         for (id, entry) in matches {
@@ -596,10 +618,14 @@ public actor PersistentResponseCache: ResponseCache {
 
     /// Remove every persisted entry whose normalized target URI matches
     /// `targetURI`, regardless of request method or Vary/header dimensions.
+    ///
+    /// A ``set(_:_:)`` for that target URI that is still writing its body
+    /// when this runs stores nothing.
     public func invalidateTargetURI(_ targetURI: String) async {
         let normalizedTargetURI = keyNormalizer.normalizeURL(
             ResponseCacheKey.normalizedTargetURI(targetURI)
         )
+        revokePendingStores { $0.url == normalizedTargetURI }
         let matches = index.entries.filter { _, entry in
             entry.key.url == normalizedTargetURI
         }
@@ -614,7 +640,12 @@ public actor PersistentResponseCache: ResponseCache {
     /// Clear all entries through the descriptors retained when the cache was
     /// opened. The user-supplied root and cache-owned bodies directory stay in
     /// place, even if either visible path has since been replaced.
+    ///
+    /// A ``set(_:_:)`` that is still writing its body when this runs stores
+    /// nothing, so a response of the previous session that is being stored
+    /// during sign-out does not come back after this returns.
     public func removeAll() async {
+        revokePendingStores { _ in true }
         index.entries.removeAll()
         entryIDsByDiskKey.removeAll(keepingCapacity: true)
         runningTotalBytes = 0
@@ -777,6 +808,31 @@ public actor PersistentResponseCache: ResponseCache {
 
     private func removeBody(fileName: String) {
         Self.removeBody(fileName: fileName, storage: storage)
+    }
+
+    /// Records a store whose body is about to be written and returns its
+    /// number.
+    private func beginPendingStore(_ key: DiskKey) -> UInt64 {
+        let pendingStore = nextPendingStore
+        nextPendingStore &+= 1
+        pendingStores[pendingStore] = key
+        return pendingStore
+    }
+
+    /// Ends a pending store and returns whether it may still be added,
+    /// that is, whether no removal covered its key while its body was being
+    /// written.
+    private func endPendingStore(_ pendingStore: UInt64) -> Bool {
+        pendingStores.removeValue(forKey: pendingStore)
+        return revokedPendingStores.remove(pendingStore) == nil
+    }
+
+    /// Revokes the pending stores whose key matches, so that none of them
+    /// adds its entry when its body write returns.
+    private func revokePendingStores(where matches: (DiskKey) -> Bool) {
+        for (pendingStore, key) in pendingStores where matches(key) {
+            revokedPendingStores.insert(pendingStore)
+        }
     }
 
     private func persistIndex(durable: Bool = true) throws {

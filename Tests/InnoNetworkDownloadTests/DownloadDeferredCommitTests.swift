@@ -569,15 +569,15 @@ struct DownloadDeferredCommitTests {
             )
         )
         #expect(await waitForTaskState(fixture.task, timeout: 5.0) { $0 == .failed })
-        // A stage in progress for the same task id holds the first retry in
-        // its destructive claim.
+        // A stage in progress for the same task id holds the first retry
+        // before it claims the task.
         let gate = fixture.harness.completionAdmissionGate
         gate.openAttempt(taskID: fixture.task.id, taskIdentifier: 9_999)
         #expect(gate.beginStaging(taskID: fixture.task.id, taskIdentifier: 9_999))
         let first = Task { await fixture.harness.manager.retry(fixture.task) }
         #expect(
             await waitForDeferredCommitCondition {
-                gate.destructiveWaiterCount(taskID: fixture.task.id) == 1
+                gate.stageWaiterCount(taskID: fixture.task.id) == 1
             }
         )
 
@@ -592,7 +592,7 @@ struct DownloadDeferredCommitTests {
                 await fixture.task.manualRetryWaiterCount == 1
             }
         )
-        #expect(gate.destructiveWaiterCount(taskID: fixture.task.id) == 1)
+        #expect(gate.stageWaiterCount(taskID: fixture.task.id) == 1)
 
         gate.finishStaging(taskID: fixture.task.id, taskIdentifier: 9_999, journaled: false)
         await first.value

@@ -671,7 +671,8 @@ extension RequestExecutor {
     /// `Cache-Control: no-store` / `private` / `no-cache`. Responses to
     /// requests carrying `Authorization` are stored only when the origin
     /// explicitly permits it with RFC 9111 §3.5 directives (`public`,
-    /// `must-revalidate`, or `s-maxage`).
+    /// `must-revalidate`, or `s-maxage`). A response is stored only while the
+    /// session's cookie store adds the cookies that the key names.
     func storeCacheIfNeeded(
         _ response: Response,
         cacheKey: ResponseCacheKey?,
@@ -737,6 +738,20 @@ extension RequestExecutor {
         guard !cacheControlDirectives(in: request.allHTTPHeaderFields ?? [:]).contains("no-store") else {
             return
         }
+        // The key names the cookies that the session's cookie store added
+        // when the request was keyed. If the store adds different ones now —
+        // an account switch before the request was sent, possibly by a
+        // background refresh long after the key was built, or a cookie that
+        // this response set — the response may belong to cookies the key does
+        // not name, so it is not stored under that key. The check reads the
+        // store as it is now, not the cookies URLSession sent, so a switch
+        // that was undone before this point goes unnoticed.
+        guard
+            cacheKey.cookieStoreFingerprint
+                == ResponseCacheKey.cookieStoreFingerprint(of: cookieStoreHeader(for: request))
+        else {
+            return
+        }
         guard let writeToken else { return }
         await runtime.cacheMutations.acquire(targetURI: writeToken.targetURI)
         guard await runtime.cacheMutations.isCurrent(writeToken) else {
@@ -760,6 +775,14 @@ extension RequestExecutor {
             )
         )
         await runtime.cacheMutations.release(targetURI: writeToken.targetURI)
+    }
+
+    /// The `Cookie` header value that the session's cookie store adds to
+    /// `request` when it is sent. URLSession adds it after the request leaves
+    /// the executor, so the cache and coalescing keys cannot read it from the
+    /// request.
+    func cookieStoreHeader(for request: URLRequest) -> String? {
+        (session as? any CookieStoreSession)?.cookieStoreHeaderValue(for: request)
     }
 
     func cacheWriteToken(

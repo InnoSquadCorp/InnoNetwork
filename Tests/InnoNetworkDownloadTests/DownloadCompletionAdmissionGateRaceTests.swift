@@ -107,4 +107,149 @@ struct DownloadCompletionAdmissionGateRaceTests {
             journaled: false
         )
     }
+
+    // MARK: - Watchdog reservations
+
+    @Test("A reserved attempt still stages its completion, and the reservation can no longer commit")
+    func reservedAttemptStagesAndCommitFails() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-vs-stage-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7))
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 7) == false)
+        gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: true)
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 7) == false)
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+
+        #expect(await gate.hasJournalAfterStaging(taskID: taskID))
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7) == false)
+    }
+
+    @Test("A committed reservation refuses the attempt and every attempt never opened")
+    func committedReservationClosesAttempt() {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-commit-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 7))
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7) == false)
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 8) == false)
+        // A newer attempt that was opened keeps its own admission.
+        gate.openAttempt(taskID: taskID, taskIdentifier: 9)
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 9))
+        gate.finishStaging(taskID: taskID, taskIdentifier: 9, journaled: false)
+    }
+
+    @Test(
+        "A released reservation restores the admission the attempt had",
+        arguments: [true, false]
+    )
+    func releasedReservationRestoresAdmission(explicitlyOpened: Bool) {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-release-\(UUID().uuidString)"
+        if explicitlyOpened {
+            gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+        }
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        // Only one sweep holds a reservation at a time.
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7) == false)
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+
+        // Another attempt's committed cancellation closes the attempts never
+        // opened, while an explicitly opened one keeps its admission.
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 8))
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 8))
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7) == explicitlyOpened)
+        if explicitlyOpened {
+            gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: false)
+        }
+    }
+
+    @Test("A released reservation of an attempt never opened leaves it admitted")
+    func releasedUnknownAttemptStaysAdmitted() {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-release-unknown-\(UUID().uuidString)"
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7))
+        gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: false)
+    }
+
+    @Test("A destructive claim during a reservation wins over the watchdog")
+    func claimDuringReservationWins() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-vs-claim-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        #expect(await gate.claimDestructiveLifecycle(taskID: taskID))
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7) == false)
+    }
+
+    @Test("A reservation that another command's claim ended can no longer commit")
+    func claimEndsReservation() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-claim-commit-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        #expect(await gate.claimDestructiveLifecycle(taskID: taskID))
+        // The claim closed the attempt for its own command, a pause or a
+        // cancel, which now owns it. The watchdog must not take that closed
+        // admission for its own commit.
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 7) == false)
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7) == false)
+    }
+
+    @Test("A reservation whose completion staged without a journal can no longer commit")
+    func failedStageEndsReservation() {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-failed-stage-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7))
+        gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: false)
+        // The attempt delivered its outcome while it was reserved; that
+        // outcome, not the watchdog, settles the task.
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 7) == false)
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+    }
+
+    @Test("An attempt closed before the reservation still commits, as it has nothing to protect")
+    func closedAttemptCommits() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-closed-attempt-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+        #expect(await gate.claimDestructiveLifecycle(taskID: taskID))
+
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7))
+        #expect(gate.commitReservation(taskID: taskID, taskIdentifier: 7))
+        gate.releaseReservation(taskID: taskID, taskIdentifier: 7)
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7) == false)
+    }
+
+    @Test("A journal or a stage in progress refuses the reservation")
+    func journalOrStagingRefusesReservation() {
+        let gate = DownloadCompletionAdmissionGate()
+        let taskID = "reserve-refused-\(UUID().uuidString)"
+        gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+
+        #expect(gate.beginStaging(taskID: taskID, taskIdentifier: 7))
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7) == false)
+        gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: true)
+        #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7) == false)
+    }
 }

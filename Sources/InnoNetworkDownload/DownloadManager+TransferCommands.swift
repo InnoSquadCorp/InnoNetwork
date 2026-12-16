@@ -70,6 +70,13 @@ extension DownloadManager {
             return
         }
         let expectedTaskIdentifier = urlTask.taskIdentifier
+        // Inspect the recovery evidence before touching the attempt. A pause
+        // that cancelled the attempt and only then failed to inspect the
+        // staging area would have to give up, and nothing would finish or
+        // restart the cancelled attempt. The claim after the cancel relies
+        // on the gate alone, which records every journal this process
+        // stages.
+        guard !(await isCommitRecoveryProtected(taskID: task.id)) else { return }
         managerState.pausingTaskIdentifiers[task.id] = expectedTaskIdentifier
         defer { managerState.pausingTaskIdentifiers.removeValue(forKey: task.id) }
 
@@ -138,7 +145,9 @@ extension DownloadManager {
         // journal, completion wins and the still-registered task consumes the
         // queued journal event. Otherwise this closes the retired concrete
         // attempt before its mapping and resume state are finalized.
-        guard await claimDestructiveLifecycle(taskID: task.id) else { return }
+        guard await claimDestructiveLifecycle(taskID: task.id, checksRecoveryEvidence: false) else {
+            return
+        }
         await task.endRestoredSuccessAdmission()
 
         guard await task.lifecycleSnapshot() == expectedLifecycle,
@@ -222,8 +231,11 @@ extension DownloadManager {
         guard endedLifecycle.state == .downloading else { return false }
         // A successful attempt also leaves no runtime behind while its file
         // is being committed. Completion owns that task; only a claim that
-        // closes completion admission makes the outcome this pause's.
-        guard await claimDestructiveLifecycle(taskID: task.id) else { return false }
+        // closes completion admission makes the outcome this pause's. The
+        // pause inspected the recovery evidence before it began.
+        guard await claimDestructiveLifecycle(taskID: task.id, checksRecoveryEvidence: false) else {
+            return false
+        }
         await task.endRestoredSuccessAdmission()
         let retainedResumeData: Data?
         if let producedResumeData {

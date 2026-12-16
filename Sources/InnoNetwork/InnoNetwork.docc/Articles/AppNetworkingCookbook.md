@@ -71,8 +71,10 @@ tvOS, watchOS, and visionOS. Even with
 cache-owned paths on those platforms instead of skipping protection updates. If a
 cookie-authenticated endpoint should be cached, make that choice in a
 feature-specific cache product and prefer explicit request headers or origin
-`private`/`no-store` directives; cookies injected by `URLSession` storage are
-not fully visible at the cache abstraction boundary.
+`private`/`no-store` directives. Cookies that `URLSession` adds from its cookie
+store count as a credential: the cache key holds a fingerprint of them, so
+`PersistentResponseCache` stores such a response only with
+`storesAuthenticatedResponses: true`.
 
 ## Typed Auth Boundary
 

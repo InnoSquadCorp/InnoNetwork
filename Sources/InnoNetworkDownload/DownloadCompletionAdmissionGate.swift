@@ -23,14 +23,27 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
     }
 
-    private enum Phase: Sendable {
+    private enum Phase: Equatable, Sendable {
         case open
+        /// The inactivity watchdog is deciding whether to cancel this
+        /// attempt. Until it commits or releases the reservation, the attempt
+        /// keeps the completion admission it had: an explicitly opened one is
+        /// admitted, one never opened is admitted unless the task closes
+        /// unknown attempts.
+        case reserved(explicitlyOpened: Bool)
         case staging
         case closed
     }
 
     private struct State: Sendable {
         var phases: [AttemptKey: Phase] = [:]
+        /// Attempts that ``reserveAttempt(taskID:taskIdentifier:)`` moved to
+        /// `.reserved` and that the watchdog has not yet committed or
+        /// released. Such a reservation commits only while the attempt is
+        /// still `.reserved`: once its completion stages, a journal closes it
+        /// or another command's claim closes it, that outcome or command owns
+        /// the attempt.
+        var heldReservations = Set<AttemptKey>()
         var journaledTaskIDs = Set<String>()
         /// Once a destructive lifecycle wins, previously unknown attempts for
         /// that logical id remain closed. A newly-created retry/resume attempt
@@ -77,11 +90,9 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         return state.withLock { state in
             guard !state.journaledTaskIDs.contains(taskID) else { return false }
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            let phase = state.phases[key]
-            if state.closesUnknownAttemptsForTaskIDs.contains(taskID), phase != .open {
+            guard Self.admitsCompletion(phase: state.phases[key], taskID: taskID, state: state) else {
                 return false
             }
-            guard phase == nil || phase == .open else { return false }
             state.phases[key] = .staging
             return true
         }
@@ -129,38 +140,20 @@ package final class DownloadCompletionAdmissionGate: Sendable {
 
     /// Waits for any in-progress delegate stage, then atomically closes future
     /// completion admission. Returns `false` when an existing journal won.
-    package func claimDestructiveLifecycle(taskID: String) async -> Bool {
-        await claimDestructiveLifecycle(taskID: taskID, closingAttempt: nil)
-    }
-
-    /// Like ``claimDestructiveLifecycle(taskID:)``, but closes only the one
-    /// concrete attempt `taskIdentifier` (plus attempts never opened) instead
-    /// of every open attempt of the logical task.
     ///
-    /// A caller that decided against one specific attempt, such as the
-    /// inactivity watchdog, uses this form: a newer attempt that was opened
-    /// after that decision keeps its completion admission. Returns `false`
-    /// when an existing journal won.
-    package func claimDestructiveLifecycle(
-        taskID: String,
-        taskIdentifier: Int
-    ) async -> Bool {
-        await claimDestructiveLifecycle(taskID: taskID, closingAttempt: taskIdentifier)
-    }
-
-    private func claimDestructiveLifecycle(
-        taskID: String,
-        closingAttempt taskIdentifier: Int?
-    ) async -> Bool {
+    /// The claim closes every attempt of the task, a reserved one included,
+    /// so it also ends any reservation the inactivity watchdog holds; that
+    /// reservation can then no longer commit.
+    package func claimDestructiveLifecycle(taskID: String) async -> Bool {
         await withCheckedContinuation { continuation in
             let action = state.withLock { state -> ClaimAction in
                 state.closesUnknownAttemptsForTaskIDs.insert(taskID)
-                for key in state.phases.keys where key.taskID == taskID {
-                    guard taskIdentifier == nil || key.taskIdentifier == taskIdentifier else {
-                        continue
-                    }
-                    if state.phases[key] == .open {
+                for (key, phase) in state.phases where key.taskID == taskID {
+                    switch phase {
+                    case .open, .reserved:
                         state.phases[key] = .closed
+                    case .staging, .closed:
+                        break
                     }
                 }
                 if state.journaledTaskIDs.contains(taskID) {
@@ -175,6 +168,96 @@ package final class DownloadCompletionAdmissionGate: Sendable {
             if case .resume(let admitted) = action {
                 continuation.resume(returning: admitted)
             }
+        }
+    }
+
+    /// Reserves one concrete attempt for cancellation by the inactivity
+    /// watchdog, without closing its completion admission.
+    ///
+    /// A watchdog that closed admission first and then re-validated would
+    /// refuse a file that finishes in between, and Foundation deletes a file
+    /// whose staging was refused. While the attempt is reserved, its
+    /// completion is staged as usual and
+    /// ``commitReservation(taskID:taskIdentifier:)`` then fails, so the
+    /// watchdog can still back out. The commit fails the same way once a
+    /// journal or another command's claim has closed the reserved attempt.
+    ///
+    /// - Returns: `false` when a journal owns the task, a completion is
+    ///   being staged, or another sweep holds the reservation. `true`
+    ///   otherwise, including for an attempt whose admission is already
+    ///   closed and that has nothing left to protect; the caller must then
+    ///   either commit or release.
+    package func reserveAttempt(taskID: String, taskIdentifier: Int) -> Bool {
+        state.withLock { state in
+            guard !state.journaledTaskIDs.contains(taskID),
+                !Self.hasStagingAttempt(taskID: taskID, state: state)
+            else {
+                return false
+            }
+            let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
+            switch state.phases[key] {
+            case .some(.reserved):
+                return false
+            case .some(.open):
+                state.phases[key] = .reserved(explicitlyOpened: true)
+                state.heldReservations.insert(key)
+            case nil where !state.closesUnknownAttemptsForTaskIDs.contains(taskID):
+                state.phases[key] = .reserved(explicitlyOpened: false)
+                state.heldReservations.insert(key)
+            default:
+                // Admission is closed already, so the attempt can deliver
+                // nothing that a cancellation would lose.
+                break
+            }
+            return true
+        }
+    }
+
+    /// Commits a reservation: closes completion admission for the reserved
+    /// attempt and for every attempt of the task that was never opened, as
+    /// ``claimDestructiveLifecycle(taskID:)`` does, while an attempt opened
+    /// later keeps its own.
+    ///
+    /// - Returns: `false`, changing nothing, when a journal owns the task, a
+    ///   completion is being staged, or the reserved attempt left the
+    ///   reservation: its completion staged, a journal or another command's
+    ///   claim closed it, or its admission was opened again. The caller then
+    ///   releases the reservation and does not cancel. An attempt whose
+    ///   admission was already closed when it was reserved commits, as it has
+    ///   nothing left to protect.
+    package func commitReservation(taskID: String, taskIdentifier: Int) -> Bool {
+        state.withLock { state in
+            guard !state.journaledTaskIDs.contains(taskID),
+                !Self.hasStagingAttempt(taskID: taskID, state: state)
+            else {
+                return false
+            }
+            let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
+            let phase = state.phases[key]
+            if state.heldReservations.contains(key) {
+                // A closed admission here is not this reservation's doing:
+                // the outcome or command that closed it owns the attempt.
+                guard case .some(.reserved) = phase else { return false }
+                state.heldReservations.remove(key)
+                state.phases[key] = .closed
+            } else if Self.admitsCompletion(phase: phase, taskID: taskID, state: state) {
+                return false
+            }
+            state.closesUnknownAttemptsForTaskIDs.insert(taskID)
+            return true
+        }
+    }
+
+    /// Gives a reserved attempt back the completion admission it had before
+    /// ``reserveAttempt(taskID:taskIdentifier:)``. An attempt that left the
+    /// reservation meanwhile, by staging its completion or because another
+    /// lifecycle command closed it, is left as it is.
+    package func releaseReservation(taskID: String, taskIdentifier: Int) {
+        state.withLock { state in
+            let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
+            state.heldReservations.remove(key)
+            guard case .some(.reserved(let explicitlyOpened)) = state.phases[key] else { return }
+            state.phases[key] = explicitlyOpened ? .open : nil
         }
     }
 
@@ -248,10 +331,27 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
     }
 
-    /// Visible for tests: how many destructive lifecycle claims for `taskID`
-    /// wait for a stage in progress.
-    package func destructiveWaiterCount(taskID: String) -> Int {
-        state.withLock { $0.destructiveWaiters[taskID]?.count ?? 0 }
+    /// Visible for tests: how many lifecycle callers wait for a stage of
+    /// `taskID` in progress, to claim the task or to learn whether the stage
+    /// established a journal.
+    package func stageWaiterCount(taskID: String) -> Int {
+        state.withLock { state in
+            (state.destructiveWaiters[taskID]?.count ?? 0)
+                + (state.observationWaiters[taskID]?.count ?? 0)
+        }
+    }
+
+    /// Whether an attempt in `phase` may stage its completion. A reserved
+    /// attempt is admitted exactly as it was before the reservation.
+    private static func admitsCompletion(phase: Phase?, taskID: String, state: State) -> Bool {
+        switch phase {
+        case .some(.open), .some(.reserved(explicitlyOpened: true)):
+            return true
+        case nil, .some(.reserved(explicitlyOpened: false)):
+            return !state.closesUnknownAttemptsForTaskIDs.contains(taskID)
+        case .some(.staging), .some(.closed):
+            return false
+        }
     }
 
     private static func hasStagingAttempt(taskID: String, state: State) -> Bool {

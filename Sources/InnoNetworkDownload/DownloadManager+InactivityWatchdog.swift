@@ -12,8 +12,13 @@ enum DownloadInactivitySweepPoint: Sendable, Equatable {
     case liveAttemptsCollected
     /// The sweep judged `taskIdentifier` stalled and is about to claim it.
     case willClaimCancellation(taskIdentifier: Int)
-    /// The destructive-lifecycle claim for `taskIdentifier` was admitted.
-    case didClaimCancellation(taskIdentifier: Int)
+    /// The sweep reserved `taskIdentifier` for cancellation. Its completion
+    /// admission is still open, and the sweep backs out if URLSession reports
+    /// bytes or finishes the attempt before the cancellation is committed.
+    case didReserveCancellation(taskIdentifier: Int)
+    /// The sweep committed the cancellation of `taskIdentifier`: the
+    /// attempt's completion is refused from here on.
+    case didCommitCancellation(taskIdentifier: Int)
 }
 
 extension DownloadManager {
@@ -214,47 +219,30 @@ extension DownloadManager {
         defer { finishShutdownTrackedOperation() }
         guard await waitForRestore() else { return }
         guard await runtimeRegistry.owns(task) else { return }
-        // Same admission as `cancel(_:)`: the delegate may already have
-        // journaled this attempt's finished payload while its completion event
-        // waits behind the consumer. Completion wins then; cancelling would
-        // make the queued completion discard a finished download. Only the
-        // stalled attempt is closed, so a newer attempt keeps its admission.
         await notifyInactivitySweep(.willClaimCancellation(taskIdentifier: expectedTaskIdentifier))
         // URLSession may have reported bytes since the sweep read the ledger
-        // (`waitForRestore()` and the ownership check await). Checking before
-        // the claim keeps the usual revival from closing completion admission.
+        // (`waitForRestore()` and the ownership check await).
         guard !hasRecentActivity(taskIdentifier: expectedTaskIdentifier, timeout: timeout) else {
             return
         }
         guard
-            await claimDestructiveLifecycle(
-                taskID: task.id,
-                attemptIdentifier: expectedTaskIdentifier
+            await commitInactiveAttemptCancellation(
+                task,
+                timeout: timeout,
+                expectedLifecycle: expectedLifecycle,
+                expectedTaskIdentifier: expectedTaskIdentifier
             )
         else {
             return
         }
-        await notifyInactivitySweep(.didClaimCancellation(taskIdentifier: expectedTaskIdentifier))
-        // The claim can wait for a delegate stage to finish. Re-validate that
-        // the same attempt is still the live one and has no delivered outcome.
-        guard
-            transferActivityLedger?.hasDeliveredCompletion(
-                taskIdentifier: expectedTaskIdentifier
-            ) != true,
-            await task.lifecycleSnapshot() == expectedLifecycle,
-            let currentURLTask = await runtimeRegistry.urlTask(for: task.id),
-            currentURLTask.taskIdentifier == expectedTaskIdentifier
-        else {
-            return
-        }
-        // Deliberately no activity check here. The claim has already closed
-        // this attempt's completion admission, so a success callback arriving
-        // from now on is refused and Foundation discards its file without any
-        // completion event. Backing out (even with a reopen) could then leave
-        // the task `.downloading` on a URLSession task that already finished.
-        // Like `cancel(_:)`, the watchdog carries the cancel through once it
-        // holds the claim; the aborts above only fire when the attempt is over
-        // or another command owns the task.
+        await notifyInactivitySweep(.didCommitCancellation(taskIdentifier: expectedTaskIdentifier))
+        // From here the attempt's completion is refused, as after the claim
+        // of `cancel(_:)`, and the cancellation is carried through: backing
+        // out could leave the task `.downloading` on an attempt that already
+        // finished. The durable row is sealed before the URLSession task is
+        // cancelled, so bytes or a finished file that URLSession reports in
+        // this short window are lost to the cancellation, as they are to
+        // `cancel(_:)`.
         guard
             await task.requestCancellationClaimingPersistenceCleanup(
                 ifMatching: expectedLifecycle
@@ -292,5 +280,73 @@ extension DownloadManager {
         await runtimeRegistry.remove(task)
         await callbackDeliveryQueue.enqueueStateChanged(task, .cancelled)
         await task.releaseTerminalPersistenceCleanupClaim()
+    }
+
+    /// Decides the cancellation of a stalled attempt without losing a file
+    /// that finishes while the decision is made.
+    ///
+    /// - Returns: `true` once the attempt's completion admission is closed;
+    ///   the caller must then carry the cancellation through. `false` when
+    ///   the attempt revived, ended, is being paused, or is owned by a
+    ///   journal or another command, with its admission left as it was.
+    private func commitInactiveAttemptCancellation(
+        _ task: DownloadTask,
+        timeout: Duration,
+        expectedLifecycle: DownloadTaskLifecycleSnapshot,
+        expectedTaskIdentifier: Int
+    ) async -> Bool {
+        // Same admission as `cancel(_:)`: the delegate may already have
+        // journaled this attempt's finished payload while its completion
+        // event waits behind the consumer, and completion wins then. The
+        // inspection runs before the gate is touched, so an inspection that
+        // fails refuses the cancel and leaves the attempt able to deliver its
+        // file.
+        guard !(await isCommitRecoveryProtected(taskID: task.id)) else { return false }
+        // The reservation leaves the attempt's completion admission open. A
+        // file that finishes while this sweep re-validates is staged as
+        // usual, and committing the reservation below then fails. Only the
+        // stalled attempt is reserved, so a newer attempt keeps its
+        // admission.
+        guard
+            completionAdmissionGate.reserveAttempt(
+                taskID: task.id,
+                taskIdentifier: expectedTaskIdentifier
+            )
+        else {
+            return false
+        }
+        await notifyInactivitySweep(.didReserveCancellation(taskIdentifier: expectedTaskIdentifier))
+        // Re-validate that the same attempt is still the live one, has no
+        // delivered outcome, and is still silent. The activity check and the
+        // commit follow the last await, so a report can only race the commit
+        // itself, from the delegate's thread.
+        //
+        // A pause that began before this point owns the attempt even though
+        // the task stays `.downloading` until it has the resume data: it may
+        // not have closed the attempt's admission yet, or it closed it after
+        // this sweep found it closed. Cancelling here would discard the
+        // record and resume data the pause is about to keep. A pause that
+        // begins after the commit yields to the cancellation.
+        guard
+            transferActivityLedger?.hasDeliveredCompletion(
+                taskIdentifier: expectedTaskIdentifier
+            ) != true,
+            await task.lifecycleSnapshot() == expectedLifecycle,
+            let currentURLTask = await runtimeRegistry.urlTask(for: task.id),
+            currentURLTask.taskIdentifier == expectedTaskIdentifier,
+            !hasRecentActivity(taskIdentifier: expectedTaskIdentifier, timeout: timeout),
+            !managerState.pausingTaskIDs.contains(task.id),
+            completionAdmissionGate.commitReservation(
+                taskID: task.id,
+                taskIdentifier: expectedTaskIdentifier
+            )
+        else {
+            completionAdmissionGate.releaseReservation(
+                taskID: task.id,
+                taskIdentifier: expectedTaskIdentifier
+            )
+            return false
+        }
+        return true
     }
 }

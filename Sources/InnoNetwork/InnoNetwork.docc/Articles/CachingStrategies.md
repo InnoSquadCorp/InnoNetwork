@@ -87,6 +87,22 @@ headers that affect privacy or request identity. Credential-like headers such as
 `Authorization` and `Cookie` are included as SHA-256 fingerprints rather than raw
 values, and `Accept-Language` is included so locale-specific responses do not
 cross-pollute. URL fragments are ignored because they are not sent to the server.
+Cookies that the client's `URLSession` adds from its cookie store when it sends
+the request are part of the key as well, as a SHA-256 fingerprint of the
+cookies that the store holds for the URL; a request that sets its own
+`Cookie` header gets no cookies from the store and is keyed by that header
+alone. A response is stored only if the
+store still adds those cookies when the response is stored, so after an
+account switch the next request goes to the origin, and a response that the
+origin answered for other cookies — a background refresh sent after the
+switch, for example — is not stored under the earlier key. An endpoint whose
+cookies change on every response therefore rarely hits the cache. The check
+reads the cookie store, not the cookies that URLSession sent: if the store
+switches to other cookies and back while a request is in flight, that
+request's response can still be stored under the earlier key.
+``DefaultNetworkClient/cancelAll()`` narrows that window but does not wait for
+requests to finish or keep new ones from starting; to rule it out, give each
+account its own client and cookie store.
 Responses to requests carrying `Authorization` are stored only when the origin
 explicitly permits it with `Cache-Control: public`, `must-revalidate`, or
 `s-maxage`.
@@ -173,7 +189,16 @@ let client = DefaultNetworkClient(
 
 Coalescing shares one raw transport result among identical in-flight requests;
 each waiter still decodes independently. Non-`GET` methods are excluded by the
-default `.getOnly` policy.
+default `.getOnly` policy. Requests are identical only when the session's
+cookie store held the same cookies when they were keyed, so a request made
+after an account switch does not join a transport keyed under the previous
+account. Like the store check above, the key reads the cookie store, not the
+cookies that URLSession sends, and a transport can wait for rate limiting or
+admission before it is sent. If the account switches during that wait, the
+transport goes out with the new account's cookies and every request that
+joined it receives that response; after a switch back, a request keyed under
+the first account can still join it. Give each account its own client and
+cookie store to rule this out.
 
 Use ``CircuitBreakerPolicy`` when repeated per-host failures should short-circuit
 before transport:
