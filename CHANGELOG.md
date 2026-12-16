@@ -402,6 +402,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   removal had returned, so a response of the previous account that was being
   stored at sign-out was served after `removeAll()`. The store now deletes the
   body it wrote instead.
+- Keep a response out of `PersistentResponseCache` when its request was in
+  flight as `removeAll()` ran. The clients' cache mutation fence did not know
+  about `removeAll()`, so a response of the previous account that arrived
+  after sign-out was stored and then served. `removeAll()` now retires the
+  write tokens of every client that uses the cache, so those clients do not
+  store a response they requested before, and it waits for a store that such
+  a client already began.
 - Let a download that finishes while the inactivity watchdog is about to
   cancel it complete. The watchdog closed the attempt's completion admission
   before it checked the attempt a last time, so a file that finished in

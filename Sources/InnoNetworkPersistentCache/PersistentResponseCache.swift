@@ -643,8 +643,18 @@ public actor PersistentResponseCache: ResponseCache {
     ///
     /// A ``set(_:_:)`` that is still writing its body when this runs stores
     /// nothing, so a response of the previous session that is being stored
-    /// during sign-out does not come back after this returns.
+    /// during sign-out does not come back after this returns. Nor does a
+    /// response that a client using this cache requested before this call
+    /// and receives after it: the client does not store that response. A
+    /// store that such a client already began finishes before the entries
+    /// are removed, so this can wait for it.
     public func removeAll() async {
+        // Clients store a response only while the write token they took
+        // before sending the request is current. Holding every target of
+        // their fence retires those tokens, and keeps their stores out until
+        // the entries are gone.
+        let fence = ResponseCacheMutationRegistry.shared.registeredCoordinator(for: self)
+        await fence?.acquireAllTargets()
         revokePendingStores { _ in true }
         index.entries.removeAll()
         entryIDsByDiskKey.removeAll(keepingCapacity: true)
@@ -655,6 +665,7 @@ public actor PersistentResponseCache: ResponseCache {
             reportMaintenanceFailure(.removeAllBodies, error: error)
         }
         persistIndexBestEffort(operation: .removeAllIndex)
+        await fence?.releaseAllTargets()
     }
 
     private func evaluateStorePolicy(key: ResponseCacheKey, response: CachedResponse) -> Bool {

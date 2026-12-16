@@ -11,7 +11,10 @@ import os
 ///
 /// The fence holds only among clients that use the same coordinator, so
 /// `ResponseCacheMutationRegistry` gives every configuration whose cache is
-/// the same class or actor instance one shared coordinator.
+/// the same class or actor instance one shared coordinator. A cache that
+/// removes every entry on the app's behalf finds that coordinator there and
+/// holds all targets while it does, so that a response requested before is
+/// not stored after.
 package actor ResponseCacheMutationCoordinator {
     package final class WriteToken: Sendable {
         let targetURI: String
@@ -40,6 +43,13 @@ package actor ResponseCacheMutationCoordinator {
     private var generations: [String: Generation] = [:]
     private var activeTargets: Set<String> = []
     private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// Whether a caller of ``acquireAllTargets()`` holds every target.
+    private var holdsAllTargets = false
+    /// Callers of ``acquireAllTargets()`` waiting for leased targets.
+    private var allTargetsWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Callers of ``acquire(targetURI:)`` kept out while every target is
+    /// held or about to be.
+    private var heldOutWaiters: [CheckedContinuation<Void, Never>] = []
     /// The registry entry that hands out this coordinator, if any; it is
     /// removed when the coordinator is released.
     private let registration: ResponseCacheMutationRegistry.Registration?
@@ -81,12 +91,76 @@ package actor ResponseCacheMutationCoordinator {
     }
 
     package func acquire(targetURI: String) async {
+        // A caller waiting to hold every target goes first, so leases on
+        // other targets cannot keep postponing it.
+        while holdsAllTargets || !allTargetsWaiters.isEmpty {
+            await withCheckedContinuation { continuation in
+                heldOutWaiters.append(continuation)
+            }
+        }
         if activeTargets.insert(targetURI).inserted {
             return
         }
         await withCheckedContinuation { continuation in
             waiters[targetURI, default: []].append(continuation)
         }
+    }
+
+    /// Waits until no target is leased, then holds every target until
+    /// ``releaseAllTargets()``: no ``acquire(targetURI:)`` returns in
+    /// between.
+    ///
+    /// Every write token issued before this returns stops being current, so
+    /// a client does not store a response it requested before, and a store
+    /// already under a lease finishes first. A cache that removes all of its
+    /// entries holds every target while it does.
+    package func acquireAllTargets() async {
+        if !holdsAllTargets, allTargetsWaiters.isEmpty, activeTargets.isEmpty {
+            holdsAllTargets = true
+        } else {
+            // `grantAllTargetsIfIdle()` holds every target for this caller
+            // before it resumes it.
+            await withCheckedContinuation { continuation in
+                allTargetsWaiters.append(continuation)
+            }
+        }
+        // No tombstones are necessary: old live tokens fail the identity
+        // check, as after ``advanceGeneration(for:)``.
+        generations.removeAll()
+    }
+
+    /// Ends the hold that ``acquireAllTargets()`` took.
+    package func releaseAllTargets() {
+        holdsAllTargets = false
+        guard !grantAllTargetsIfIdle() else { return }
+        let heldOut = heldOutWaiters
+        heldOutWaiters.removeAll()
+        for waiter in heldOut {
+            waiter.resume()
+        }
+    }
+
+    /// Callers waiting in ``acquireAllTargets()``, as tests observe them.
+    var allTargetsWaiterCount: Int {
+        allTargetsWaiters.count
+    }
+
+    /// Callers of ``acquire(targetURI:)`` that a hold on every target keeps
+    /// out, as tests observe them.
+    var heldOutWaiterCount: Int {
+        heldOutWaiters.count
+    }
+
+    /// Holds every target for the next caller of ``acquireAllTargets()``
+    /// once no target is leased, and returns whether it did.
+    @discardableResult
+    private func grantAllTargetsIfIdle() -> Bool {
+        guard !holdsAllTargets, activeTargets.isEmpty, !allTargetsWaiters.isEmpty else {
+            return false
+        }
+        holdsAllTargets = true
+        allTargetsWaiters.removeFirst().resume()
+        return true
     }
 
     package func isCurrent(_ token: WriteToken) -> Bool {
@@ -103,6 +177,7 @@ package actor ResponseCacheMutationCoordinator {
         guard var queued = waiters[targetURI], !queued.isEmpty else {
             activeTargets.remove(targetURI)
             waiters.removeValue(forKey: targetURI)
+            grantAllTargetsIfIdle()
             return
         }
         let next = queued.removeFirst()
@@ -131,9 +206,9 @@ package actor ResponseCacheMutationCoordinator {
 /// A cache that is a value type has no identity to share, so each
 /// configuration holding one keeps a coordinator of its own, as does a
 /// configuration without a cache.
-final class ResponseCacheMutationRegistry: Sendable {
+package final class ResponseCacheMutationRegistry: Sendable {
     /// The registry every `NetworkConfiguration` uses.
-    static let shared = ResponseCacheMutationRegistry()
+    package static let shared = ResponseCacheMutationRegistry()
 
     /// What a registered coordinator needs to remove its entry.
     fileprivate struct Registration: Sendable {
@@ -193,6 +268,23 @@ final class ResponseCacheMutationRegistry: Sendable {
                 coordinatorID: ObjectIdentifier(coordinator)
             )
             return coordinator
+        }
+    }
+
+    /// Returns the coordinator that the configurations using `cache` share,
+    /// or `nil` when no configuration uses it. Unlike
+    /// ``coordinator(for:)``, it never registers one.
+    package func registeredCoordinator(
+        for cache: any ResponseCache & AnyObject
+    ) -> ResponseCacheMutationCoordinator? {
+        entries.withLock { entries in
+            // The caller holds `cache`, so loading the cache reference
+            // releases nothing, and the coordinator is returned, not
+            // released.
+            guard let entry = entries[ObjectIdentifier(cache)], entry.cache === cache else {
+                return nil
+            }
+            return entry.coordinator
         }
     }
 
