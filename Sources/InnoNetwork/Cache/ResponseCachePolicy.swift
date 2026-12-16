@@ -82,11 +82,24 @@ public enum ResponseCachePolicy: Sendable, Equatable {
 public struct ResponseCacheKey: Hashable, Sendable {
     public let method: String
     public let url: String
+    /// The request headers that identify the response, as sorted
+    /// `name:value` strings with lowercase names. Credential-like values are
+    /// SHA-256 fingerprints (`sha256:` followed by hex digits).
+    ///
+    /// When the client's `URLSession` adds cookies from its cookie store to
+    /// the request, a `cookie-store` entry holds the fingerprint of those
+    /// cookies, so a response stored for one signed-in account is not reused
+    /// for another.
     public let headers: [String]
     /// Request headers intentionally excluded from the canonical identity,
     /// but still needed when an origin selects a representation with Vary.
     /// Never persisted as part of the disk key.
     package let selectionHeaders: [String]
+    /// Fingerprint of the cookies that the session's cookie store added to
+    /// the request when it was keyed, also present in ``headers``. The
+    /// executor stores a response only while the store still adds the same
+    /// cookies.
+    package let cookieStoreFingerprint: String?
 
     /// Creates a cache identity while fingerprinting credential-bearing
     /// header values. `sensitiveHeaderNames` extends the built-in set for
@@ -103,7 +116,8 @@ public struct ResponseCacheKey: Hashable, Sendable {
             url: url,
             headers: headers,
             selectionHeaders: [:],
-            sensitiveHeaderNames: sensitiveHeaderNames
+            sensitiveHeaderNames: sensitiveHeaderNames,
+            cookieStoreHeader: nil
         )
     }
 
@@ -112,20 +126,30 @@ public struct ResponseCacheKey: Hashable, Sendable {
         url: String,
         headers: [String: String],
         selectionHeaders: [String: String],
-        sensitiveHeaderNames: Set<String>
+        sensitiveHeaderNames: Set<String>,
+        cookieStoreHeader: String?
     ) {
         // Method tokens are case-sensitive on the wire. Keep the exact token
         // so custom methods cannot collide with differently cased methods.
         self.method = method
         self.url = Self.normalizedTargetURI(url)
-        self.headers = Self.normalizedHeaders(
+        var normalizedHeaders = Self.normalizedHeaders(
             headers,
             sensitiveHeaderNames: sensitiveHeaderNames
         )
+        let cookieStoreFingerprint = Self.cookieStoreFingerprint(of: cookieStoreHeader)
+        if let cookieStoreFingerprint {
+            // Appended after normalization, so a request header with the same
+            // name can never replace it.
+            normalizedHeaders.append("\(Self.cookieStoreHeaderName):\(cookieStoreFingerprint)")
+            normalizedHeaders.sort()
+        }
+        self.headers = normalizedHeaders
         self.selectionHeaders = Self.normalizedHeaders(
             selectionHeaders,
             sensitiveHeaderNames: sensitiveHeaderNames
         )
+        self.cookieStoreFingerprint = cookieStoreFingerprint
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -153,7 +177,24 @@ public struct ResponseCacheKey: Hashable, Sendable {
         "user-agent",
     ]
 
-    package init?(request: URLRequest, sensitiveHeaderNames: Set<String> = []) {
+    /// Name of the ``headers`` entry that fingerprints the cookies a
+    /// session's cookie store adds to the request.
+    package static let cookieStoreHeaderName = "cookie-store"
+
+    /// The fingerprint that ``cookieStoreFingerprint`` records for a
+    /// cookie-store `Cookie` header value.
+    package static func cookieStoreFingerprint(of cookieStoreHeader: String?) -> String? {
+        cookieStoreHeader.map(HeaderValueNormalizer.fingerprint)
+    }
+
+    /// Builds the key of an outgoing request. `cookieStoreHeader` is the
+    /// `Cookie` header value that the session's cookie store adds when the
+    /// request is sent; the request itself does not carry it.
+    package init?(
+        request: URLRequest,
+        sensitiveHeaderNames: Set<String> = [],
+        cookieStoreHeader: String? = nil
+    ) {
         guard let url = Self.normalizedTargetURI(request.url) else { return nil }
         let requestHeaders = request.allHTTPHeaderFields ?? [:]
         let sensitiveNames = HeaderValueNormalizer.defaultSensitiveHeaderNames.union(
@@ -172,7 +213,8 @@ public struct ResponseCacheKey: Hashable, Sendable {
             url: url,
             headers: headers,
             selectionHeaders: selectionHeaders,
-            sensitiveHeaderNames: sensitiveHeaderNames
+            sensitiveHeaderNames: sensitiveHeaderNames,
+            cookieStoreHeader: cookieStoreHeader
         )
     }
 
@@ -264,7 +306,7 @@ enum HeaderValueNormalizer {
     /// in-process cache — the raw value lives in memory anyway — but for
     /// the persistent cache the fingerprint is HMAC-keyed with a per-cache
     /// installation key before it is written to disk.
-    private static func fingerprint(_ value: String) -> String {
+    static func fingerprint(_ value: String) -> String {
         let digest = SHA256.hash(data: Data(value.utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return "sha256:\(hex)"

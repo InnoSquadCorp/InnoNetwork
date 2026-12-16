@@ -70,13 +70,17 @@ extension RequestExecutor {
             // `responseCache` — so skip the header/URL normalization cost
             // entirely for the common cache-less configuration. Coalescing
             // partitions on `allowsRequestSharing`, not on this key.
+            // Cookies that the session's cookie store adds at send time are
+            // part of the request's identity too, though the request does not
+            // carry them yet.
             let cacheKey: ResponseCacheKey? =
                 allowsRequestSharing && configuration.responseCache != nil
                     && (configuration.responseCachePolicy.allowsCacheRead
                         || configuration.responseCachePolicy.allowsCacheWrite)
                 ? ResponseCacheKey(
                     request: request,
-                    sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames
+                    sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames,
+                    cookieStoreHeader: cookieStoreHeader(for: request)
                 )
                 : nil
             let cacheWriteToken = await cacheWriteToken(

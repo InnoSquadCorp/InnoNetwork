@@ -545,6 +545,10 @@ the new case.
 - The index format is version 5. A cache directory written by 6.x is reset on
   first open: the index and bodies are removed and the cache starts empty. The
   key file and unrelated files are kept.
+- A request that carries cookies from the client's cookie store has a
+  credential-like key, so with the default
+  `storesAuthenticatedResponses: false` its response is not stored. See
+  [the checklist](#runtime-behavior-changes-without-compiler-diagnostics).
 
 ## Runtime behavior changes without compiler diagnostics
 
@@ -803,6 +807,23 @@ setting that restores the old behavior, where one exists.
   of one configuration. A custom cache that is a value type is still fenced per
   configuration. *Affected:* apps that share one cache between differently
   configured clients. *Keep 6.x:* use separate cache instances.
+- [ ] **Cookies from the cookie store are part of the cache key.** When the
+  client's `URLSession` adds cookies from its cookie store to a request, the
+  response cache keys the entry by a SHA-256 fingerprint of those cookies and
+  stores a response only while the store still adds the same cookies. 6.x
+  left them out of the key, so after an account switch the next account could
+  be served the previous account's cached response. An endpoint whose cookies
+  change on every response, such as a rolling session cookie, now rarely hits
+  the cache, and `PersistentResponseCache` with the default
+  `storesAuthenticatedResponses: false` no longer stores a response to a
+  request that carries cookies from the store. `ResponseCacheKey.headers`
+  gains a `cookie-store` entry for these requests, so a key built by hand no
+  longer matches their entries; `invalidateTargetURI(_:)` still removes them.
+  *Affected:* apps that cache responses to requests that carry cookies from a
+  cookie store; custom caches that read or persist `ResponseCacheKey.headers`.
+  *Keep 6.x:* not configurable; `storesAuthenticatedResponses: true` lets
+  `PersistentResponseCache` store these responses, keyed by an HMAC of the
+  fingerprint.
 - [ ] **A finished WebSocket task replays its outcome.** `events(for:)` on a
   task that has already disconnected or failed yields `.disconnected(_:)` or
   `.error(_:)` once and finishes, and `addEventListener(for:listener:)`

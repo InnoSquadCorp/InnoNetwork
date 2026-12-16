@@ -100,6 +100,38 @@ package protocol ChunkedTransferSession: URLSessionProtocol {
     ) async throws -> ChunkedTransfer
 }
 
+/// Package-only capability for a session that adds cookies from a cookie
+/// store to the requests it sends.
+///
+/// The cookies are added after a request leaves the executor, so the
+/// response cache cannot see them in the request itself. The executor asks
+/// this capability for them and names them in the cache key, so a response
+/// stored for one cookie identity is never reused for another.
+package protocol CookieStoreSession: URLSessionProtocol {
+    /// The `Cookie` header value that this session's cookie store adds to
+    /// `request` when it is sent, or `nil` when the store adds none.
+    func cookieStoreHeaderValue(for request: URLRequest) -> String?
+}
+
+extension URLSession: CookieStoreSession {
+    package func cookieStoreHeaderValue(for request: URLRequest) -> String? {
+        // URLSession adds stored cookies only when both the session and the
+        // request allow it. A request's own `Cookie` header replaces them on
+        // the wire; they are still reported here, because a key that names
+        // cookies the session does not send only partitions the cache further.
+        guard request.httpShouldHandleCookies, let url = request.url else { return nil }
+        let configuration = configuration
+        guard configuration.httpShouldSetCookies,
+            let cookies = configuration.httpCookieStorage?.cookies(for: url),
+            !cookies.isEmpty
+        else {
+            return nil
+        }
+        // The cookies and the order that URLSession sends.
+        return HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]
+    }
+}
+
 /// Response metadata plus the chunk stream produced by a
 /// ``ChunkedTransferSession``.
 package struct ChunkedTransfer: Sendable {

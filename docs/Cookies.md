@@ -41,6 +41,24 @@ system manages its configuration; pass an explicit `URLSession` built from
 `makeURLSessionConfiguration()` when you need an app-group jar, tenant-specific
 jar, or cookie-free transport.
 
+## Cookies and the response cache
+
+The library's response cache (`CachePack`, `InMemoryResponseCache`,
+`PersistentResponseCache`) keys every entry by the cookies that the session's
+cookie store adds to the request, as a SHA-256 fingerprint; the cookies
+themselves are never part of the key. An app that switches accounts on one
+session therefore does not serve the previous account's cached response, and
+clients that share one cache instance keep their accounts' entries apart.
+
+A response is stored only while the store still adds the cookies that the
+request was keyed with. Two consequences follow:
+
+- An endpoint whose cookies change on every response, such as a rolling
+  session cookie, rarely hits the cache.
+- `PersistentResponseCache` treats these cookies as a credential. With the
+  default `storesAuthenticatedResponses: false` it does not store the
+  response.
+
 ## Cookie-free clients
 
 For SDKs or RPC-style clients that should not persist cookies at all,

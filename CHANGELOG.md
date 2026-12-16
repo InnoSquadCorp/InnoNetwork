@@ -348,6 +348,19 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   observed. A URL rejected by admission now also reaches the error handler,
   and a subscription still being registered when the task ended receives the
   outcome instead of an empty stream.
+- Key the response cache by the cookies that the client's `URLSession` adds
+  from its cookie store. Those cookies reach the origin without appearing in
+  the request the cache key was built from, so after a cookie-authenticated
+  app switched accounts, the next account was served the previous account's
+  cached response. The key now holds a SHA-256 fingerprint of the cookies that
+  the store adds for the URL, never the cookies themselves, and a response is
+  stored only while the store still adds those cookies, so a response the
+  origin answered for another account, a background refresh included, is not
+  stored under the earlier account's key. As a result, an endpoint whose
+  cookies change on every response rarely hits the cache, and
+  `PersistentResponseCache` does not store a response to a request that
+  carries cookies from the store unless `storesAuthenticatedResponses` is
+  `true`.
 - Keep a response out of `PersistentResponseCache` when `removeAll()`,
   `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
   being stored. The store wrote its body file and added its entry after the
