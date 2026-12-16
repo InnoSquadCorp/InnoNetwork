@@ -48,7 +48,9 @@ The library's response cache (`CachePack`, `InMemoryResponseCache`,
 cookie store adds to the request, as a SHA-256 fingerprint; the cookies
 themselves are never part of the key. An app that switches accounts on one
 session therefore does not serve the previous account's cached response, and
-clients that share one cache instance keep their accounts' entries apart.
+clients that share one cache instance keep their accounts' entries apart. A
+request that sets its own `Cookie` header is keyed by that header alone:
+URLSession sends it as it is and adds no stored cookies.
 
 A response is stored only while the store still adds the cookies that the
 request was keyed with. Two consequences follow:
@@ -61,12 +63,12 @@ request was keyed with. Two consequences follow:
 
 The check reads the cookie store when the response is stored, not the cookies
 that URLSession sent with the request. If the app switches to another account
-and back while a request is in flight, that request's response can still be
-stored under the first account's key. `DefaultNetworkClient.cancelAll()`
-narrows that window, background refreshes included, but it does not wait for
-requests to finish or keep new ones from starting. To rule it out, keep each
-account's cookies in its own client, as the
-[multi-account registry](#multi-account-registry) below does.
+and back while a request is in flight, signing in and back out included, that
+request's response can still be stored under the first account's key.
+`DefaultNetworkClient.cancelAll()` narrows that window, background refreshes
+included, but it does not wait for requests to finish or keep new ones from
+starting. To rule it out, keep each account's cookies in its own client, as
+the [multi-account registry](#multi-account-registry) below does.
 
 Request coalescing (`RequestCoalescingPolicy`) keys requests by the same
 fingerprint: a request joins an in-flight transport only when the cookie

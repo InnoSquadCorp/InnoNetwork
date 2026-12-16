@@ -354,17 +354,35 @@ struct ResponseCacheCookieStoreKeyTests {
         #expect(session.cookieStoreHeaderValue(for: request) == nil)
     }
 
-    @Test("A request's own Cookie header does not hide the cookie store from the key")
-    func explicitCookieHeaderStillReportsCookieStore() throws {
+    enum ExplicitCookieHeader: String, CaseIterable, Sendable {
+        case value
+        case empty
+        case lowercaseName
+    }
+
+    @Test(
+        "A request's own Cookie header replaces the cookie store, which then adds nothing to the key",
+        arguments: ExplicitCookieHeader.allCases
+    )
+    func explicitCookieHeaderReplacesCookieStore(_ header: ExplicitCookieHeader) throws {
         let configuration = URLSessionConfiguration.ephemeral
         let jar = try #require(configuration.httpCookieStorage)
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         jar.setCookie(try Self.cookie("session", "account-a"))
         var request = URLRequest(url: Self.url)
-        request.setValue("explicit=1", forHTTPHeaderField: "Cookie")
+        // URLSession sends a request's own `Cookie` header as it is, even an
+        // empty one, and adds no stored cookies to it.
+        switch header {
+        case .value:
+            request.setValue("explicit=1", forHTTPHeaderField: "Cookie")
+        case .empty:
+            request.setValue("", forHTTPHeaderField: "Cookie")
+        case .lowercaseName:
+            request.allHTTPHeaderFields = ["cookie": "explicit=1"]
+        }
 
-        #expect(session.cookieStoreHeaderValue(for: request) == "session=account-a")
+        #expect(session.cookieStoreHeaderValue(for: request) == nil)
     }
 
     @Test("The key holds a fingerprint of the cookie-store cookies and partitions by it")

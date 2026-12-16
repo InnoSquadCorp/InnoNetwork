@@ -89,7 +89,9 @@ values, and `Accept-Language` is included so locale-specific responses do not
 cross-pollute. URL fragments are ignored because they are not sent to the server.
 Cookies that the client's `URLSession` adds from its cookie store when it sends
 the request are part of the key as well, as a SHA-256 fingerprint of the
-cookies that the store holds for the URL. A response is stored only if the
+cookies that the store holds for the URL; a request that sets its own
+`Cookie` header gets no cookies from the store and is keyed by that header
+alone. A response is stored only if the
 store still adds those cookies when the response is stored, so after an
 account switch the next request goes to the origin, and a response that the
 origin answered for other cookies — a background refresh sent after the

@@ -358,12 +358,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   response the origin answered for another account after a switch, a
   background refresh included, is not stored under the earlier account's key.
   The check reads the cookie store, not the cookies a request was sent with,
-  so a switch to another account and back while a request is in flight goes
-  unnoticed. As a result, an endpoint whose
-  cookies change on every response rarely hits the cache, and
-  `PersistentResponseCache` does not store a response to a request that
-  carries cookies from the store unless `storesAuthenticatedResponses` is
-  `true`.
+  so a switch to another account and back while a request is in flight,
+  signing in and back out included, goes unnoticed. A request that sets its
+  own `Cookie` header gets no cookies from the store and is keyed by that
+  header alone. As a result, an endpoint whose cookies change on every
+  response rarely hits the cache, and `PersistentResponseCache` does not store
+  a response to a request that carries cookies from the store unless
+  `storesAuthenticatedResponses` is `true`.
 - Stop request coalescing from sharing a transport between cookie identities.
   A request made after the client's cookie store switched accounts could join
   a transport already sent with the previous account's cookies, receive that

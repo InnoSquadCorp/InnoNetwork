@@ -812,9 +812,11 @@ setting that restores the old behavior, where one exists.
   response cache keys the entry by a SHA-256 fingerprint of those cookies and
   stores a response only while the store still adds the same cookies. 6.x
   left them out of the key, so after an account switch the next account could
-  be served the previous account's cached response. An endpoint whose cookies
-  change on every response, such as a rolling session cookie, now rarely hits
-  the cache, and `PersistentResponseCache` with the default
+  be served the previous account's cached response. A request that sets its
+  own `Cookie` header gets no cookies from the store and is keyed by that
+  header alone, as in 6.x. An endpoint whose cookies change on every
+  response, such as a rolling session cookie, now rarely hits the cache, and
+  `PersistentResponseCache` with the default
   `storesAuthenticatedResponses: false` no longer stores a response to a
   request that carries cookies from the store. `ResponseCacheKey.headers`
   gains a `cookie-store` entry for these requests, so a key built by hand no

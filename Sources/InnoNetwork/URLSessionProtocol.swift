@@ -117,10 +117,16 @@ package protocol CookieStoreSession: URLSessionProtocol {
 extension URLSession: CookieStoreSession {
     package func cookieStoreHeaderValue(for request: URLRequest) -> String? {
         // URLSession adds stored cookies only when both the session and the
-        // request allow it. A request's own `Cookie` header replaces them on
-        // the wire; they are still reported here, because a key that names
-        // cookies the session does not send only partitions the cache further.
-        guard request.httpShouldHandleCookies, let url = request.url else { return nil }
+        // request allow it, and only to a request without its own `Cookie`
+        // header: that header, even an empty one, replaces them on the wire.
+        // The key then names the cookies sent through that header alone; a
+        // key that also named the store would keep a response that the origin
+        // later refused to let a cache store for the same cookies, once the
+        // store changed and changed back.
+        guard request.httpShouldHandleCookies,
+            request.value(forHTTPHeaderField: "Cookie") == nil,
+            let url = request.url
+        else { return nil }
         let configuration = configuration
         guard configuration.httpShouldSetCookies,
             let cookies = configuration.httpCookieStorage?.cookies(for: url),
