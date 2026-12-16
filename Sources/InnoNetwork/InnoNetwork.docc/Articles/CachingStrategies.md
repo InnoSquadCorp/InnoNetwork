@@ -181,7 +181,9 @@ let client = DefaultNetworkClient(
 
 Coalescing shares one raw transport result among identical in-flight requests;
 each waiter still decodes independently. Non-`GET` methods are excluded by the
-default `.getOnly` policy.
+default `.getOnly` policy. Requests are identical only when the session's
+cookie store adds the same cookies to them, so a request made after an account
+switch does not join a transport sent with the previous account's cookies.
 
 Use ``CircuitBreakerPolicy`` when repeated per-host failures should short-circuit
 before transport:

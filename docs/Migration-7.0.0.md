@@ -824,6 +824,17 @@ setting that restores the old behavior, where one exists.
   *Keep 6.x:* not configurable; `storesAuthenticatedResponses: true` lets
   `PersistentResponseCache` store these responses, keyed by an HMAC of the
   fingerprint.
+- [ ] **Coalesced requests share a transport only with the same cookies.**
+  With `RequestCoalescingPolicy` enabled, the coalescing key includes a
+  SHA-256 fingerprint of the cookies that the client's `URLSession` adds from
+  its cookie store. 6.x left them out, so a request made after an account
+  switch could join a transport sent with the previous account's cookies and
+  receive that account's response. Requests whose cookie-store cookies differ
+  now each send their own transport. *Affected:* apps that enable request
+  coalescing and authenticate with cookies from a cookie store. *Keep 6.x:*
+  list `Cookie` in `excludedHeaderNames`; this also leaves a request's own
+  `Cookie` header out of the key, so do it only when every coalesced caller
+  shares one identity.
 - [ ] **A finished WebSocket task replays its outcome.** `events(for:)` on a
   task that has already disconnected or failed yields `.disconnected(_:)` or
   `.error(_:)` once and finishes, and `addEventListener(for:listener:)`

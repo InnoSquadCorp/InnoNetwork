@@ -361,6 +361,14 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `PersistentResponseCache` does not store a response to a request that
   carries cookies from the store unless `storesAuthenticatedResponses` is
   `true`.
+- Stop request coalescing from sharing a transport between cookie identities.
+  A request made after the client's cookie store switched accounts could join
+  a transport already sent with the previous account's cookies, receive that
+  account's response, and store it under the new account's cache key. The
+  coalescing key now includes a SHA-256 fingerprint of the cookies that the
+  store adds, so only requests sent with the same cookies share a transport.
+  Listing `Cookie` in `RequestCoalescingPolicy.excludedHeaderNames` leaves
+  these cookies out of the key as well.
 - Keep a response out of `PersistentResponseCache` when `removeAll()`,
   `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
   being stored. The store wrote its body file and added its entry after the

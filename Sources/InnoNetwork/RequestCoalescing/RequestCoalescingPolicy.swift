@@ -21,6 +21,16 @@ import os
 /// every caller in the cohort shares the same token), pass `"Authorization"`
 /// in `excludedHeaderNames`. Doing so is only safe when every coalesced
 /// caller is guaranteed to be authenticated identically.
+///
+/// ## Cookies and coalescing
+///
+/// The cookies that the session's cookie store adds to a request when it
+/// sends the request take part in the dedup key as a fingerprint, the way a
+/// `Cookie` header does. A request made after the store switches accounts
+/// therefore never joins a transport sent with the previous account's
+/// cookies. Listing `"Cookie"` in `excludedHeaderNames` leaves both a
+/// request's own `Cookie` header and the cookie-store cookies out of the key,
+/// which is only safe when every coalesced caller shares one identity.
 public struct RequestCoalescingPolicy: Sendable, Equatable {
     public let isEnabled: Bool
     public let methods: Set<String>
@@ -60,6 +70,12 @@ package struct RequestDedupKey: Hashable, Sendable {
     let method: String
     let url: String
     let headers: [String]
+    /// A fingerprint of the cookies that the session's cookie store adds when
+    /// it sends the request. The request does not carry them yet, so
+    /// `headers` cannot name them; without this, a request made after the
+    /// store switched accounts would join a transport sent with the previous
+    /// account's cookies and receive that account's response.
+    let cookieStoreFingerprint: String?
     let body: Data?
     /// Optional lane discriminator that prevents callers from joining an
     /// in-flight transport whose result might be invalidated mid-refresh.
@@ -74,9 +90,14 @@ package struct RequestDedupKey: Hashable, Sendable {
     /// limits must not inherit the leader's buffering policy.
     let maximumResponseBytes: Int64?
 
+    /// Builds the key of a request that `policy` coalesces, or `nil` for one
+    /// it does not. `cookieStoreHeader` is the `Cookie` header value that the
+    /// session's cookie store adds to `request`; it is read only for a
+    /// request that coalesces under a policy that does not exclude `Cookie`.
     init?(
         request: URLRequest,
         policy: RequestCoalescingPolicy,
+        cookieStoreHeader: @autoclosure () -> String? = nil,
         refreshLane: UUID? = nil,
         cacheMutationGeneration: UUID? = nil,
         maximumResponseBytes: Int64? = nil
@@ -95,6 +116,12 @@ package struct RequestDedupKey: Hashable, Sendable {
         self.method = method
         self.url = url
         self.headers = headers
+        // On the wire these cookies are the request's `Cookie` header, so
+        // excluding `Cookie` excludes them too.
+        self.cookieStoreFingerprint =
+            policy.excludedHeaderNames.contains("cookie")
+            ? nil
+            : cookieStoreHeader().map(HeaderValueNormalizer.fingerprint)
         self.body = request.httpBody
         self.refreshLane = refreshLane
         self.cacheMutationGeneration = cacheMutationGeneration

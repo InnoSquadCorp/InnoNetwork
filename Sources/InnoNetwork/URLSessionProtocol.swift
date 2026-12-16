@@ -103,10 +103,11 @@ package protocol ChunkedTransferSession: URLSessionProtocol {
 /// Package-only capability for a session that adds cookies from a cookie
 /// store to the requests it sends.
 ///
-/// The cookies are added after a request leaves the executor, so the
-/// response cache cannot see them in the request itself. The executor asks
-/// this capability for them and names them in the cache key, so a response
-/// stored for one cookie identity is never reused for another.
+/// The cookies are added after a request leaves the executor, so neither the
+/// response cache nor request coalescing can see them in the request itself.
+/// The executor asks this capability for them and names them in the cache
+/// and coalescing keys, so a response stored or shared for one cookie
+/// identity never reaches a request of another.
 package protocol CookieStoreSession: URLSessionProtocol {
     /// The `Cookie` header value that this session's cookie store adds to
     /// `request` when it is sent, or `nil` when the store adds none.

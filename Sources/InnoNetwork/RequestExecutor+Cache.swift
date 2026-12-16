@@ -777,7 +777,8 @@ extension RequestExecutor {
 
     /// The `Cookie` header value that the session's cookie store adds to
     /// `request` when it is sent. URLSession adds it after the request leaves
-    /// the executor, so the cache key cannot read it from the request.
+    /// the executor, so the cache and coalescing keys cannot read it from the
+    /// request.
     func cookieStoreHeader(for request: URLRequest) -> String? {
         (session as? any CookieStoreSession)?.cookieStoreHeaderValue(for: request)
     }

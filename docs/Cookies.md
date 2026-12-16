@@ -59,6 +59,13 @@ request was keyed with. Two consequences follow:
   default `storesAuthenticatedResponses: false` it does not store the
   response.
 
+Request coalescing (`RequestCoalescingPolicy`) keys requests by the same
+fingerprint: a request joins an in-flight transport only when the cookie
+store adds the same cookies to it, so a request made after an account switch
+does not receive the response to a request sent with the previous account's
+cookies. Listing `Cookie` in `excludedHeaderNames` leaves these cookies out
+of the coalescing key as well.
+
 ## Cookie-free clients
 
 For SDKs or RPC-style clients that should not persist cookies at all,
