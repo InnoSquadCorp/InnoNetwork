@@ -348,6 +348,12 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   observed. A URL rejected by admission now also reaches the error handler,
   and a subscription still being registered when the task ended receives the
   outcome instead of an empty stream.
+- Keep a response out of `PersistentResponseCache` when `removeAll()`,
+  `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
+  being stored. The store wrote its body file and added its entry after the
+  removal had returned, so a response of the previous account that was being
+  stored at sign-out was served after `removeAll()`. The store now deletes the
+  body it wrote instead.
 
 ## [6.1.1] - 2026-10-07
 
