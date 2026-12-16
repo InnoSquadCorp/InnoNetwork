@@ -294,16 +294,18 @@ values. The credential rule below applies to them as well.
 Independently of the preset, a request that reaches transport with a
 credential header — `Authorization`, `Proxy-Authorization`, `Cookie`,
 `X-API-Key`, `X-Auth-Token`, or a header listed in
-`CachePack(sensitiveHeaderNames:)` — never has its response stored in
-`URLCache`, whatever its cache policy. Under the default
-`.useProtocolCachePolicy` it is also sent with `.reloadIgnoringLocalCacheData`,
-so it does not read `URLCache` either. Only an explicitly cache-first policy,
-`.returnCacheDataElseLoad` or `.returnCacheDataDontLoad`, opts out of both. The
-check runs after request interceptors and token application, so it covers a
-credential that your own interceptor attaches, with `safeDefaults` and with
-`advanced`, and it applies to stream handshakes as well. Under `advanced` with
-a response cache or a session refresh policy, where the configuration's policy
-is `.reloadIgnoringLocalCacheData`, credentialed responses are not stored
+`CachePack(sensitiveHeaderNames:)` — or with cookies that the session's
+cookie store adds to it never has its response stored in `URLCache`, whatever
+its cache policy. Under the default `.useProtocolCachePolicy` it is also sent
+with `.reloadIgnoringLocalCacheData`, so it does not read `URLCache` either.
+Only an explicitly cache-first policy, `.returnCacheDataElseLoad` or
+`.returnCacheDataDontLoad`, opts out of both. The check runs after request
+interceptors and token application, so it covers a credential that your own
+interceptor attaches, with `safeDefaults` and with `advanced`, and it applies
+to stream handshakes as well. The cookie store is checked for the request's
+own URL, not for the target of a redirect. Under `advanced` with a response
+cache or a session refresh policy, where the configuration's policy is
+`.reloadIgnoringLocalCacheData`, credentialed responses are not stored
 either. In 6.x such a response could be served from, and stored in,
 `URLCache`. Signed and `RequestSecurity` requests already bypassed `URLCache`.
 The library's response cache (`CachePack`) is not affected.
@@ -591,17 +593,19 @@ setting that restores the old behavior, where one exists.
 - [ ] **Requests with credentials bypass `URLSession`'s cache.** A request or
   stream handshake that reaches transport with `Authorization`,
   `Proxy-Authorization`, `Cookie`, `X-API-Key`, `X-Auth-Token` or a header in
-  `CachePack(sensitiveHeaderNames:)` never has its response stored in
-  `URLCache`, whatever its cache policy, and under the default
-  `.useProtocolCachePolicy` it is sent with `.reloadIgnoringLocalCacheData`, so
-  it does not read `URLCache` either. This holds with either preset, including
-  `advanced` with a response cache or a refresh policy. Only an explicitly
-  cache-first policy (`.returnCacheDataElseLoad`, `.returnCacheDataDontLoad`)
-  opts out. *Affected:* apps that relied on `URLCache` to answer or revalidate
-  authenticated requests, for example under `safeDefaults`. *Keep 6.x:* no
-  exact equivalent; to reuse authenticated responses, use the library's
-  response cache (`CachePack`), which partitions entries by a credential
-  fingerprint, or choose a cache-first policy for the request explicitly.
+  `CachePack(sensitiveHeaderNames:)`, or with cookies that the session's
+  cookie store adds to it, never has its response stored in `URLCache`,
+  whatever its cache policy, and under the default `.useProtocolCachePolicy`
+  it is sent with `.reloadIgnoringLocalCacheData`, so it does not read
+  `URLCache` either. This holds with either preset, including `advanced` with
+  a response cache or a refresh policy. Only an explicitly cache-first policy
+  (`.returnCacheDataElseLoad`, `.returnCacheDataDontLoad`) opts out.
+  *Affected:* apps that relied on `URLCache` to answer or revalidate
+  authenticated requests, cookie-authenticated ones included, for example
+  under `safeDefaults`. *Keep 6.x:* no exact equivalent; to reuse
+  authenticated responses, use the library's response cache (`CachePack`),
+  which partitions entries by a credential fingerprint, or choose a
+  cache-first policy for the request explicitly.
 - [ ] **Network wait only after connectivity failures.** With
   `waitsForNetworkChanges: true`, 6.x waited for a path change, up to
   `networkChangeTimeout`, before every retry. 7.0 waits only after

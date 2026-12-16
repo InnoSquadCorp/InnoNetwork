@@ -129,8 +129,9 @@ credential 을 거부하는 `400`, `401`, `403` 에는
 `URLSession` 의 cache 는 credential 이 아니라 URL 로 항목을 구분합니다. 그래서
 credential header — `Authorization`, `Proxy-Authorization`, `Cookie`,
 `X-API-Key`, `X-Auth-Token`, 또는 `CachePack(sensitiveHeaderNames:)` 에 나열한
-header — 를 가진 채 transport 에 도달한 요청의 응답은 cache policy 와 관계없이 이
-cache 에 저장되지 않습니다. cache policy 가 기본값인 `.useProtocolCachePolicy` 이면
+header — 를 가진 채 transport 에 도달한 요청, 그리고 session 의 cookie store 가
+cookie 를 붙이는 요청의 응답은 cache policy 와 관계없이 이 cache 에 저장되지
+않습니다. cache policy 가 기본값인 `.useProtocolCachePolicy` 이면
 cache 를 읽지도 않으며, 요청은 `.reloadIgnoringLocalCacheData` 로 전송됩니다.
 명시적인 cache 우선 policy 인 `.returnCacheDataElseLoad` 와
 `.returnCacheDataDontLoad` 만 두 규칙에서 제외됩니다. 이 검사는 request

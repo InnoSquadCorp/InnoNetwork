@@ -242,19 +242,21 @@ authentication failure, because neither is evidence about the host's health.
 ## URLSession's own cache
 
 `URLSession` keeps a second cache, `URLCache`, which keys entries by URL and
-ignores credential headers. A request that reaches transport carrying
-`Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key`, `X-Auth-Token`,
-or a header listed in `CachePack(sensitiveHeaderNames:)` therefore never has
-its response stored in `URLCache`, whatever its cache policy. Under the default
+ignores credential headers and cookies. A request that reaches transport
+carrying `Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key`,
+`X-Auth-Token`, or a header listed in `CachePack(sensitiveHeaderNames:)`, or
+one to which the session's cookie store adds cookies, therefore never has its
+response stored in `URLCache`, whatever its cache policy. Under the default
 `.useProtocolCachePolicy` it does not read `URLCache` either: the request is
 sent with `.reloadIgnoringLocalCacheData`. Only an explicitly cache-first
 policy, `.returnCacheDataElseLoad` or `.returnCacheDataDontLoad`, opts out of
 both rules. The check runs after request interceptors and token application,
 so it covers a credential that an interceptor adds, with either preset, and it
-applies to `stream(_:)` handshakes as well. Signed requests and requests that
-use ``RequestSecurity`` always bypass `URLCache`. The library's response cache
-described above is not affected; it partitions entries by a fingerprint of the
-credential.
+applies to `stream(_:)` handshakes as well. The cookie store is checked for
+the request's own URL, not for the target of a redirect. Signed requests and
+requests that use ``RequestSecurity`` always bypass `URLCache`. The library's
+response cache described above is not affected; it partitions entries by a
+fingerprint of the credential.
 
 ### Cache policy with the advanced preset
 

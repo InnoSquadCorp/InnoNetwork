@@ -387,6 +387,15 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   receives that response. Listing `Cookie` in
   `RequestCoalescingPolicy.excludedHeaderNames` leaves these cookies out of
   the key as well.
+- Keep `URLSession`'s own cache out of a request that carries cookies from
+  the session's cookie store. `URLCache` keys entries by URL alone, and the
+  credential check read only the request's headers, which do not hold these
+  cookies until URLSession sends the request, so after a cookie-authenticated
+  app switched accounts, the next account was served the previous account's
+  response from `URLCache`. Such a request is now treated like one with a
+  `Cookie` header: it never stores its response there, and under the default
+  `.useProtocolCachePolicy` it does not read it either. The store is checked
+  for the request's own URL, not for the target of a redirect.
 - Keep a response out of `PersistentResponseCache` when `removeAll()`,
   `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
   being stored. The store wrote its body file and added its entry after the

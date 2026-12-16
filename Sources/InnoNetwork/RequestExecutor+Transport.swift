@@ -399,7 +399,8 @@ extension RequestExecutor {
         let (request, context) = CredentialedURLCacheIsolation.isolate(
             request,
             context: context,
-            sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames
+            sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames,
+            session: session
         )
         let requestStartedAt = clock.now()
         let attemptStartedAt = Date()

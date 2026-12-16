@@ -87,6 +87,17 @@ still join it. The multi-account registry rules this out too. Listing
 `Cookie` in `excludedHeaderNames` leaves these cookies out of the coalescing
 key.
 
+## Cookies and URLSession's cache
+
+`URLSession`'s own `URLCache` keys entries by URL and ignores cookies. A
+request to which the session's cookie store adds cookies is therefore treated
+like one with a `Cookie` header: its response is never stored in `URLCache`,
+and under the default `.useProtocolCachePolicy` it does not read `URLCache`
+either. Only an explicitly cache-first policy, `.returnCacheDataElseLoad` or
+`.returnCacheDataDontLoad`, reads and stores `URLCache` by URL, whichever
+account's cookies the request carries. The store is checked for the request's
+own URL, not for the target of a redirect.
+
 ## Cookie-free clients
 
 `DefaultNetworkClient(configuration:)` is already cookie-free. When you build
@@ -108,9 +119,10 @@ incoming `Set-Cookie` header would be a bug, not a feature.
 
 The pattern below scales the per-client cookie jar up to N accounts
 without leaking cookies across them. Each `AccountID` owns its own
-storage, its own configuration, and its own `URLSession`, so the
-`Authorization` header is the only state that needs to be swapped per
-caller — cookies stay separated automatically.
+cookie storage, its own URL cache, its own configuration, and its own
+`URLSession`, so the `Authorization` header is the only state that needs
+to be swapped per caller — cookies and cached responses stay separated
+automatically.
 
 ```swift
 actor AccountSessionRegistry {
@@ -128,6 +140,10 @@ actor AccountSessionRegistry {
         let config = NetworkConfiguration.safeDefaults(baseURL: baseURL)
         let sessionConfig = config.makeURLSessionConfiguration()
         sessionConfig.httpCookieStorage = storage
+        sessionConfig.urlCache = URLCache(
+            memoryCapacity: 4 * 1_024 * 1_024,
+            diskCapacity: 0
+        )
         let session = URLSession(configuration: sessionConfig)
         let client = DefaultNetworkClient(configuration: config, session: session)
         clients[accountID] = client
@@ -135,6 +151,12 @@ actor AccountSessionRegistry {
     }
 }
 ```
+
+`makeURLSessionConfiguration()` keeps the process-wide `URLCache.shared`.
+A URL cache per account matters for requests with a cache-first policy,
+which read and store `URLCache` by URL whatever cookies they carry: with
+one cache for every account, one account could be answered with
+another's response.
 
 When an account signs out, drop the corresponding entry from
 `clients` and call `storage.removeCookies(since: .distantPast)` to

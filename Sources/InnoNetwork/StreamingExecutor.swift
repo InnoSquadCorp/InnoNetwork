@@ -464,7 +464,8 @@ package struct StreamingExecutor: Sendable {
             let (transportRequest, context) = CredentialedURLCacheIsolation.isolate(
                 urlRequest,
                 context: signingContext,
-                sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames
+                sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames,
+                session: session
             )
             // The stream handshake takes part in the host's circuit breaker:
             // an open circuit rejects it before transport, and its outcome
