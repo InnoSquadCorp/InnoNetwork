@@ -48,11 +48,8 @@ struct NetworkClientTests {
         #expect(session.configuration.allowsCellularAccess == false)
         #expect(session.configuration.allowsExpensiveNetworkAccess == false)
         #expect(session.configuration.allowsConstrainedNetworkAccess == false)
-        if let cookieStorage = session.configuration.httpCookieStorage {
-            #expect(cookieStorage !== HTTPCookieStorage.shared)
-        } else {
-            Issue.record("Expected default session to install per-client cookie storage")
-        }
+        // The default session keeps no cookies at all, shared or its own.
+        #expect(session.configuration.httpCookieStorage == nil)
         if let urlCache = session.configuration.urlCache {
             #expect(urlCache !== URLCache.shared)
             #expect(urlCache.diskCapacity == 0)

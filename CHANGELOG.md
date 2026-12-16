@@ -348,6 +348,15 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   observed. A URL rejected by admission now also reaches the error handler,
   and a subscription still being registered when the task ended receives the
   outcome instead of an empty stream.
+- Make `DefaultNetworkClient(configuration:)` declare that it keeps no
+  cookies. The documentation said that the client installed cookie storage of
+  its own, but the bare `HTTPCookieStorage()` it installed never kept a
+  cookie, so the client neither stored `Set-Cookie` cookies nor sent stored
+  ones. Its session now has no cookie store, accepts no cookies and adds none,
+  so it sends the same requests as before, and a `Cookie` header that a
+  request sets itself is still sent as it is. An app that needs cookies passes
+  a session with a cookie store to
+  `DefaultNetworkClient(configuration:session:)`.
 - Key the response cache by the cookies that the client's `URLSession` adds
   from its cookie store. Those cookies reach the origin without appearing in
   the request the cache key was built from, so after a cookie-authenticated

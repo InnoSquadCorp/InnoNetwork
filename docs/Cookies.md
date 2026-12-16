@@ -1,9 +1,13 @@
 # Cookie Storage Isolation
 
 `DefaultNetworkClient(configuration:)` creates a fresh `URLSession` from
-`URLSessionConfiguration.default`, then installs per-client cookie storage and
-an in-memory URL cache. That default avoids accidental leakage across clients,
-but some apps still need an explicit cookie surface in three common scenarios:
+`URLSessionConfiguration.default`, gives it an in-memory URL cache of its own,
+and keeps no cookies: the session neither stores the cookies that responses
+set nor adds stored cookies to requests. A `Cookie` header that a request sets
+itself, in an endpoint or a request interceptor, is still sent as it is. That
+default keeps clients from leaking cookies to one another. An app that needs
+cookies passes a session whose configuration has a cookie store, as shown
+below, typically in one of three scenarios:
 
 - A single app signed into **multiple accounts** at once (B2B SaaS,
   family-account switchers, on-call rotations).
@@ -85,8 +89,10 @@ key.
 
 ## Cookie-free clients
 
-For SDKs or RPC-style clients that should not persist cookies at all,
-disable the storage entirely instead of swapping it out:
+`DefaultNetworkClient(configuration:)` is already cookie-free. When you build
+the session yourself, for an SDK or an RPC-style client that should not
+persist cookies at all, disable the storage the same way instead of swapping
+it out:
 
 ```swift
 let sessionConfig = config.makeURLSessionConfiguration()
