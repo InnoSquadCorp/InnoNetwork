@@ -68,6 +68,7 @@ InnoNetworkUpload	swift.enum	ResumableUploadError
 InnoNetworkUpload	swift.enum.case	ResumableUploadError.fileChanged
 InnoNetworkUpload	swift.enum.case	ResumableUploadError.invalidChunkSize
 InnoNetworkUpload	swift.enum.case	ResumableUploadError.invalidServerOffset(_:)
+InnoNetworkUpload	swift.enum.case	ResumableUploadError.sessionExpired
 InnoNetworkUpload	swift.enum.case	ResumableUploadError.unreadableFile
 InnoNetworkUpload	swift.enum.case	ResumableUploadError.uploadAlreadyInProgress
 InnoNetworkUpload	swift.enum.case	UploadError.delegateBufferExceeded(limit:)

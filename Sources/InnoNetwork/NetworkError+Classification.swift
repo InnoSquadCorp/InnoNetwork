@@ -102,13 +102,12 @@ extension NetworkError {
     /// This is the single transience rule of the library. ``isRetriableHint``,
     /// ``ExponentialBackoffRetryPolicy`` and ``NetworkErrorSummary`` all read
     /// it, so a failure cannot be transient for one of them and terminal for
-    /// another.
+    /// another. A status is transient as ``isTransientStatusCode(_:)``
+    /// decides.
     package var isTransient: Bool {
         switch self {
         case .statusCode(let response):
-            response.statusCode == 408
-                || response.statusCode == 429
-                || (500...599).contains(response.statusCode)
+            Self.isTransientStatusCode(response.statusCode)
         case .underlying(let error, _):
             !Self.isCancellation(error) && !Self.isDeterministicTransportFailure(error)
         case .reachability, .timeout:
@@ -121,6 +120,32 @@ extension NetworkError {
             .authentication:
             false
         }
+    }
+
+    /// Server failure statuses that another attempt of the same request
+    /// cannot clear: the server does not implement the method (`501`) or the
+    /// HTTP version (`505`), its content negotiation or processing is
+    /// misconfigured (`506`, `508`, `510`), or the network in between asks the
+    /// client to authenticate first (`511`).
+    private static let permanentServerFailureStatusCodes: Set<Int> = [501, 505, 506, 508, 510, 511]
+
+    /// Whether another attempt of the same request can plausibly clear an
+    /// HTTP status: `408`, `429`, or a server failure that
+    /// ``isTransientServerFailure(statusCode:)`` accepts.
+    ///
+    /// Request retries, the refresh and credential classification, and the
+    /// Download retry rule all read this, so a status cannot be retried by
+    /// one of them and final for another.
+    package static func isTransientStatusCode(_ statusCode: Int) -> Bool {
+        statusCode == 408 || statusCode == 429 || isTransientServerFailure(statusCode: statusCode)
+    }
+
+    /// Whether `statusCode` reports a server failure that a later attempt can
+    /// clear: any `5xx` except `501`, `505`, `506`, `508`, `510` and `511`,
+    /// which the same request reproduces. The circuit breaker counts exactly
+    /// these statuses, and a WebSocket handshake that receives one reconnects.
+    package static func isTransientServerFailure(statusCode: Int) -> Bool {
+        (500...599).contains(statusCode) && !permanentServerFailureStatusCodes.contains(statusCode)
     }
 
     /// `URLError` codes whose outcome replaying the same request cannot
@@ -174,7 +199,8 @@ extension NetworkError {
     /// ``NetworkError/authentication(_:)`` with
     /// ``NetworkAuthenticationFailure/refreshFailed(_:)``, whose recovery is
     /// reauthentication: a refresh request the server rejected with a
-    /// non-transient status (for example `400 invalid_grant` or `401`) or
+    /// non-transient status other than a `5xx` (for example
+    /// `400 invalid_grant` or `401`) or
     /// with a credential-rejection `URLError` such as
     /// `.userAuthenticationRequired`, a token response that cannot be
     /// decoded, or an application-defined error thrown by the refresh
@@ -185,11 +211,12 @@ extension NetworkError {
     /// because the session may still be valid:
     ///
     /// - cancellation;
-    /// - a transient transport or server failure of the refresh request — a
+    /// - a transport or server failure of the refresh request — a
     ///   connectivity failure, a timeout, a `408`, `429` or `5xx` status, or
     ///   an unclassified transport error. The request then follows the
-    ///   ordinary retry and recovery rules; a status failure carries the
-    ///   refresh endpoint's response;
+    ///   ordinary retry and recovery rules, which do not retry the permanent
+    ///   server failures (`501`, `505`, `506`, `508`, `510`, `511`); a status
+    ///   failure carries the refresh endpoint's response;
     /// - a transport failure of the refresh request that a replay cannot
     ///   cure and that does not reject a credential — a server certificate
     ///   the system does not trust, a malformed URL, a redirect loop, or a
@@ -253,11 +280,11 @@ extension NetworkError {
 
     /// Whether `error` is a transport failure that is no verdict on a
     /// credential or a session: a transient one, as
-    /// ``isTransientTransportFailure(_:)`` decides, or a `URLError` that a
-    /// replay cannot change and that does not report a rejected credential —
-    /// a server certificate the system does not trust, a malformed or
-    /// unsupported URL, a redirect loop, an App Transport Security block, or
-    /// a local file or size limit.
+    /// ``isTransientTransportFailure(_:)`` decides, any other `5xx` server
+    /// failure, or a `URLError` that a replay cannot change and that does not
+    /// report a rejected credential — a server certificate the system does
+    /// not trust, a malformed or unsupported URL, a redirect loop, an App
+    /// Transport Security block, or a local file or size limit.
     ///
     /// Credential and refresh paths use this instead of ``isTransient`` to
     /// decide whether a failure says anything about the credential. A
@@ -266,8 +293,16 @@ extension NetworkError {
     /// failed renewal or a missing credential.
     package static func isCredentialNeutralTransportFailure(_ error: any Error) -> Bool {
         if isTransientTransportFailure(error) { return true }
-        guard case .underlying(let underlying, _)? = transportFailure(error) else { return false }
-        return isDeterministicTransportFailure(underlying) && !isCredentialRejection(underlying)
+        switch transportFailure(error) {
+        case .statusCode(let response)?:
+            // A permanent server failure such as `501` is not retried, but it
+            // reports the server's own state, never the credential's.
+            return (500...599).contains(response.statusCode)
+        case .underlying(let underlying, _)?:
+            return isDeterministicTransportFailure(underlying) && !isCredentialRejection(underlying)
+        default:
+            return false
+        }
     }
 
     /// The transport classification `error` carries, or `nil` when it is

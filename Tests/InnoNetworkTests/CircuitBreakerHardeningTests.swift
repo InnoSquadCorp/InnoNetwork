@@ -103,6 +103,49 @@ struct CircuitBreakerRegistryHardeningTests {
         }
     }
 
+    @Test(
+        "Permanent server failures do not open the circuit",
+        arguments: [501, 505, 506, 508, 510, 511]
+    )
+    func permanentServerFailuresDoNotOpenTheCircuit(_ statusCode: Int) async throws {
+        let registry = CircuitBreakerRegistry()
+        let policy = CircuitBreakerPolicy(
+            failureThreshold: 1,
+            windowSize: 1,
+            resetAfter: .seconds(60),
+            maxResetAfter: .seconds(60)
+        )
+        let request = URLRequest(url: URL(string: "https://api.example.com/permanent")!)
+
+        await registry.recordStatus(request: request, policy: policy, statusCode: statusCode)
+        await registry.recordStatus(request: request, policy: policy, statusCode: statusCode)
+
+        // Still closed: the same request reproduces the status whatever the
+        // host's health, so it is no evidence against the host.
+        try await registry.prepare(request: request, policy: policy)
+    }
+
+    @Test("A permanent server failure answering a half-open probe closes the circuit like a 4xx")
+    func permanentServerFailureClosesHalfOpenCircuit() async throws {
+        let registry = CircuitBreakerRegistry()
+        let policy = CircuitBreakerPolicy(
+            failureThreshold: 1,
+            windowSize: 1,
+            resetAfter: .zero,
+            maxResetAfter: .seconds(60)
+        )
+        let request = URLRequest(url: URL(string: "https://api.example.com/half-open")!)
+        await registry.recordStatus(request: request, policy: policy, statusCode: 503)
+
+        let probe = try await registry.prepare(request: request, policy: policy)
+        await registry.recordStatus(request: request, policy: policy, statusCode: 501, probe: probe)
+
+        // The host answered, so the probe succeeded and the circuit closed:
+        // concurrent requests proceed without waiting for another probe.
+        try await registry.prepare(request: request, policy: policy)
+        try await registry.prepare(request: request, policy: policy)
+    }
+
     @Test("Hysteresis requires multiple successful probes before closing")
     func hysteresisRequiresMultipleProbes() async throws {
         let registry = CircuitBreakerRegistry()

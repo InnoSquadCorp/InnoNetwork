@@ -245,16 +245,20 @@ struct MultipartResponseParser {
         return [crlf, lf].compactMap { $0 }.min { $0.lowerBound < $1.lowerBound }
     }
 
-    private func parseHeaders(_ bytes: Data) throws -> [String: String] {
+    private func parseHeaders(_ bytes: Data) throws -> HTTPHeaders {
         guard let text = String(data: bytes, encoding: .utf8) else {
             throw Self.invalid("Multipart headers are not UTF-8 decodable.")
         }
-        var headers: [String: String] = [:]
+        var headers = HTTPHeaders()
         for line in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
             let pair = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { continue }
-            headers[String(pair[0]).trimmingCharacters(in: .whitespaces)] =
-                String(pair[1]).trimmingCharacters(in: .whitespaces)
+            // Keep every field in wire order: a repeated name is not
+            // collapsed, and lookups by name are case-insensitive.
+            headers.add(
+                name: String(pair[0]).trimmingCharacters(in: .whitespaces),
+                value: String(pair[1]).trimmingCharacters(in: .whitespaces)
+            )
         }
         return headers
     }

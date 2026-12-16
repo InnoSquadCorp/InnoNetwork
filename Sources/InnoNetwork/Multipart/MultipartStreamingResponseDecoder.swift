@@ -2,8 +2,10 @@ import Foundation
 
 /// Event emitted by ``MultipartStreamingResponseDecoder``.
 public enum MultipartStreamingEvent: Sendable, Equatable {
-    /// A new part began after its headers were parsed.
-    case partStarted(headers: [String: String])
+    /// A new part began after its headers were parsed. The fields keep their
+    /// order; name lookups are case-insensitive, and a repeated field keeps
+    /// every value.
+    case partStarted(headers: HTTPHeaders)
     /// Body bytes for the current part. Large parts may produce many chunks.
     case bodyChunk(Data)
     /// The current part ended immediately before the next boundary delimiter.

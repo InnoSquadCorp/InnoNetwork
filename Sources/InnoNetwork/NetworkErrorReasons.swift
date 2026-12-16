@@ -44,9 +44,9 @@ public enum NetworkPolicyRejection: Sendable, Equatable {
 public enum NetworkAuthenticationFailure: Sendable, Equatable {
     /// The session refresh operation showed that the session cannot be
     /// renewed: the server rejected the refresh request with a non-transient
-    /// status, the token response could not be decoded, or the refresh
-    /// closure threw an error of its own. The associated value is the error
-    /// the refresh operation produced.
+    /// status other than a `5xx`, the token response could not be decoded, or
+    /// the refresh closure threw an error of its own. The associated value is
+    /// the error the refresh operation produced.
     ///
     /// A refresh that failed for a reason that says nothing about the session
     /// is not reported here. Cancellation, a connectivity failure, a timeout,

@@ -72,7 +72,7 @@ struct MultipartFramingTests {
             continuation.finish()
         }
         var parts: [MultipartPart] = []
-        var headers: [String: String] = [:]
+        var headers = HTTPHeaders()
         var body = Data()
         for try await event in MultipartStreamingResponseDecoder().decode(input, contentType: type) {
             switch event {

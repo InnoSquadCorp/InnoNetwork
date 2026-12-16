@@ -2,8 +2,10 @@ import Foundation
 
 /// One part in a decoded `multipart/*` response body.
 public struct MultipartPart: Sendable, Equatable {
-    /// Header fields parsed from the part header block.
-    public let headers: [String: String]
+    /// Header fields parsed from the part header block, in the order they
+    /// appear. Name lookups are case-insensitive, and a field that repeats
+    /// keeps every value: read them with ``HTTPHeaders/values(for:)``.
+    public let headers: HTTPHeaders
     /// Raw payload bytes for the part body.
     public let data: Data
 
@@ -12,7 +14,7 @@ public struct MultipartPart: Sendable, Equatable {
     /// - Parameters:
     ///   - headers: Header fields parsed from the part header block.
     ///   - data: Raw payload bytes for the part body.
-    public init(headers: [String: String], data: Data) {
+    public init(headers: HTTPHeaders, data: Data) {
         self.headers = headers
         self.data = data
     }
@@ -57,7 +59,7 @@ public struct MultipartResponseDecoder: Sendable {
         var parser = try MultipartResponseParser(
             boundary: boundaryOverride ?? MultipartResponseParser.boundary(from: contentType))
         var parts: [MultipartPart] = []
-        var headers: [String: String] = [:]
+        var headers = HTTPHeaders()
         var body = Data()
         func collect(_ event: MultipartStreamingEvent) {
             switch event {

@@ -303,4 +303,75 @@ struct WebSocketHandshakeDispositionClassificationTests {
             Issue.record("Expected transportFailure for non-URL domain error")
         }
     }
+
+    @Test(
+        "Permanent server failures on the handshake do not reconnect",
+        arguments: [501, 505, 506, 508, 510, 511]
+    )
+    func permanentServerFailuresAreTerminal(_ statusCode: Int) {
+        let disposition = WebSocketCloseDisposition.classifyHandshake(
+            statusCode: statusCode,
+            error: SendableUnderlyingError(
+                domain: NSURLErrorDomain,
+                code: URLError.badServerResponse.rawValue,
+                message: "\(statusCode)"
+            )
+        )
+        #expect(disposition == .handshakeTerminalHTTP(statusCode))
+        #expect(!disposition.shouldReconnect)
+    }
+
+    @Test(
+        "A 2xx or 3xx answer that does not upgrade the connection does not reconnect",
+        arguments: [200, 204, 301, 302, 307, 308]
+    )
+    func nonUpgradeAnswersAreTerminal(_ statusCode: Int) {
+        let disposition = WebSocketCloseDisposition.classifyHandshake(
+            statusCode: statusCode,
+            error: SendableUnderlyingError(
+                domain: NSURLErrorDomain,
+                code: URLError.badServerResponse.rawValue,
+                message: "\(statusCode)"
+            )
+        )
+        #expect(disposition == .handshakeTerminalHTTP(statusCode))
+        #expect(!disposition.shouldReconnect)
+    }
+
+    @Test(
+        "Network errors that reconnecting reproduces do not reconnect",
+        arguments: [
+            URLError.serverCertificateUntrusted,
+            URLError.serverCertificateHasUnknownRoot,
+            URLError.serverCertificateHasBadDate,
+            URLError.clientCertificateRejected,
+            URLError.badURL,
+            URLError.unsupportedURL,
+            URLError.appTransportSecurityRequiresSecureConnection,
+            URLError.httpTooManyRedirects,
+        ]
+    )
+    func deterministicNetworkErrorsAreTerminal(_ code: URLError.Code) {
+        let error = SendableUnderlyingError(domain: NSURLErrorDomain, code: code.rawValue, message: "terminal")
+        let disposition = WebSocketCloseDisposition.classifyHandshake(statusCode: nil, error: error)
+        #expect(disposition == .handshakeTerminalNetwork(error))
+        #expect(!disposition.shouldReconnect)
+    }
+
+    @Test("An unclassified URL error without a status still reconnects")
+    func unclassifiedURLErrorStillReconnects() {
+        let disposition = WebSocketCloseDisposition.classifyHandshake(
+            statusCode: nil,
+            error: SendableUnderlyingError(
+                domain: NSURLErrorDomain,
+                code: URLError.badServerResponse.rawValue,
+                message: "bad response"
+            )
+        )
+        if case .transportFailure = disposition {
+            #expect(disposition.shouldReconnect)
+        } else {
+            Issue.record("Expected transportFailure for an unclassified URL error")
+        }
+    }
 }

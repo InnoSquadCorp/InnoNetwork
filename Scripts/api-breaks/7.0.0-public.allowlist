@@ -26,3 +26,9 @@ API breakage: enumelement PersistentResponseCacheEvictionReason.bodyIntegrityMis
 API breakage: enumelement DownloadError.maxRetriesExceeded has declared type change from (InnoNetworkDownload.DownloadError.Type) -> InnoNetworkDownload.DownloadError to (InnoNetworkDownload.DownloadError.Type) -> (InnoNetwork.SendableUnderlyingError) -> InnoNetworkDownload.DownloadError
 API breakage: enumelement DownloadError.unacceptableStatusCode has been added as a new enum case
 API breakage: constructor DownloadTransferPack.init(maxConnectionsPerHost:timeoutForRequest:timeoutForResource:taskInactivityTimeout:allowsCellularAccess:allowsInsecureHTTP:) has been removed
+API breakage: enumelement ResumableUploadError.sessionExpired has been added as a new enum case
+API breakage: enumelement WebSocketCloseDisposition.handshakeTerminalNetwork has been added as a new enum case
+API breakage: var MultipartPart.headers has declared type change from [Swift.String : Swift.String] to InnoNetwork.HTTPHeaders
+API breakage: accessor MultipartPart.headers.Get() has return type change from [Swift.String : Swift.String] to InnoNetwork.HTTPHeaders
+API breakage: constructor MultipartPart.init(headers:data:) has parameter 0 type change from [Swift.String : Swift.String] to InnoNetwork.HTTPHeaders
+API breakage: enumelement MultipartStreamingEvent.partStarted has declared type change from (InnoNetwork.MultipartStreamingEvent.Type) -> ([Swift.String : Swift.String]) -> InnoNetwork.MultipartStreamingEvent to (InnoNetwork.MultipartStreamingEvent.Type) -> (InnoNetwork.HTTPHeaders) -> InnoNetwork.MultipartStreamingEvent

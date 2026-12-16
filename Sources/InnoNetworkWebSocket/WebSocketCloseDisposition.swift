@@ -43,14 +43,24 @@ public enum WebSocketCloseDisposition: Sendable, Equatable {
     case handshakeUnauthorized(Int)
     /// Handshake responded with HTTP 403. Terminal.
     case handshakeForbidden(Int)
-    /// Handshake responded with a retryable server error (429, 500-599).
-    /// Reconnect attempted.
+    /// Handshake responded with a retryable server error: `429`, or a `5xx`
+    /// other than `501`, `505`, `506`, `508`, `510` and `511`. Reconnect
+    /// attempted.
     case handshakeServerUnavailable(Int)
     /// Transient network-layer error during handshake (DNS, connection
     /// lost, timeout). Reconnect attempted.
     case handshakeTransientNetwork(SendableUnderlyingError)
-    /// Handshake responded with a terminal 4xx status other than 401/403.
+    /// Handshake responded with a status that every attempt reproduces: a
+    /// `4xx` other than 401/403, a permanent server failure (`501`, `505`,
+    /// `506`, `508`, `510`, `511`), or a `2xx`/`3xx` that does not upgrade
+    /// the connection. No reconnect.
     case handshakeTerminalHTTP(Int)
+    /// Network-layer error during handshake that reconnecting cannot cure:
+    /// the system does not trust the server certificate, the client
+    /// certificate or credential was refused, the URL is malformed or
+    /// unsupported, App Transport Security blocks it, or the redirects loop.
+    /// No reconnect.
+    case handshakeTerminalNetwork(SendableUnderlyingError)
     /// Client initiated a close but the peer never acknowledged within
     /// the handshake timeout. Treated as terminal.
     case handshakeTimeout(WebSocketCloseCode)
@@ -66,7 +76,8 @@ public enum WebSocketCloseDisposition: Sendable, Equatable {
         case .peerRetryable, .handshakeServerUnavailable, .handshakeTransientNetwork, .transportFailure:
             return true
         case .manual, .peerNormal, .peerProtocolFailure, .peerApplicationFailure, .peerTerminal,
-            .handshakeUnauthorized, .handshakeForbidden, .handshakeTerminalHTTP, .handshakeTimeout:
+            .handshakeUnauthorized, .handshakeForbidden, .handshakeTerminalHTTP, .handshakeTerminalNetwork,
+            .handshakeTimeout:
             return false
         }
     }
@@ -113,9 +124,15 @@ public enum WebSocketCloseDisposition: Sendable, Equatable {
                 return .handshakeUnauthorized(statusCode)
             case 403:
                 return .handshakeForbidden(statusCode)
-            case 429, 503, 500...599:
+            case 429:
                 return .handshakeServerUnavailable(statusCode)
-            case 400...499:
+            case 500...599 where NetworkError.isTransientServerFailure(statusCode: statusCode):
+                return .handshakeServerUnavailable(statusCode)
+            case 200...599:
+                // The server answered without upgrading the connection
+                // (`2xx`/`3xx`), refused the request (`4xx`), or reported a
+                // server failure that every attempt reproduces (`501`,
+                // `505`, `506`, `508`, `510`, `511`).
                 return .handshakeTerminalHTTP(statusCode)
             default:
                 return .transportFailure(.connectionFailed(error))
@@ -124,6 +141,14 @@ public enum WebSocketCloseDisposition: Sendable, Equatable {
 
         if isTransientNetworkError(error) {
             return .handshakeTransientNetwork(error)
+        }
+
+        // The same `URLError` codes the request pipeline never retries: an
+        // untrusted server certificate, a refused credential, a malformed or
+        // unsupported URL, an App Transport Security block, or a redirect
+        // loop. Reconnecting reproduces them.
+        if NetworkError.isDeterministicTransportFailure(error) {
+            return .handshakeTerminalNetwork(error)
         }
 
         return .transportFailure(.connectionFailed(error))
@@ -180,6 +205,8 @@ public enum WebSocketCloseDisposition: Sendable, Equatable {
         case (.handshakeTransientNetwork(let l), .handshakeTransientNetwork(let r)):
             return l == r
         case (.handshakeTerminalHTTP(let l), .handshakeTerminalHTTP(let r)):
+            return l == r
+        case (.handshakeTerminalNetwork(let l), .handshakeTerminalNetwork(let r)):
             return l == r
         case (.handshakeTimeout(let l), .handshakeTimeout(let r)):
             return l == r

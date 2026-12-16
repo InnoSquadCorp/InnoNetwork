@@ -209,12 +209,12 @@ if [[ "$current_minor" == "1" ]]; then
     forbid_contains '<!-- release-status: ready -->' "$seven_notes"
     require_line 'Status: Draft (unreleased)' "$seven_notes"
     require_line 'Release date: TBD' "$seven_notes"
-    total=1769
-    stable=369
-    provisional=1367
-    require_line '| **Total** | **1,769** |' "$symbols"
-    require_line '| Stable consumer API | 369 |' "$symbols"
-    require_line '| Provisionally Stable consumer API | 1,367 |' "$symbols"
+    total=1771
+    stable=370
+    provisional=1368
+    require_line '| **Total** | **1,771** |' "$symbols"
+    require_line '| Stable consumer API | 370 |' "$symbols"
+    require_line '| Provisionally Stable consumer API | 1,368 |' "$symbols"
     require_contains 'unreleased 7.0 draft' "$symbols"
   else
     total=1764

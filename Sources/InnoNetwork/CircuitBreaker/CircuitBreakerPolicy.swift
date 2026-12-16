@@ -8,10 +8,12 @@ import Foundation
 /// with ``CircuitBreakerOpenError``. After `resetAfter` elapses the breaker
 /// transitions to half-open and admits a single probe; `numberOfProbesRequiredToClose`
 /// consecutive successful probes are needed before the circuit fully closes
-/// (default `1`, i.e. no hysteresis). HTTP `4xx` responses are excluded from
-/// the closed-state rolling window, but count as transport-health successes
-/// while half-open and therefore follow the same probe hysteresis as `2xx` and
-/// `3xx` responses.
+/// (default `1`, i.e. no hysteresis). A `5xx` response counts as a failure,
+/// except `501`, `505`, `506`, `508`, `510` and `511`, which the same request
+/// reproduces whatever the host's health. Those and HTTP `4xx` responses are
+/// excluded from the closed-state rolling window, but count as
+/// transport-health successes while half-open and therefore follow the same
+/// probe hysteresis as `2xx` and `3xx` responses.
 public struct CircuitBreakerPolicy: Sendable, Equatable {
     public let failureThreshold: Int
     public let windowSize: Int
@@ -235,14 +237,15 @@ package actor CircuitBreakerRegistry {
         probe: CircuitBreakerProbe? = nil
     ) {
         guard let policy, let key = Self.hostKey(for: request) else { return }
-        if (500...599).contains(statusCode) {
+        if NetworkError.isTransientServerFailure(statusCode: statusCode) {
             recordOutcome(key: key, isFailure: true, policy: policy, probe: probe)
-        } else if (400...499).contains(statusCode) {
-            // 4xx responses indicate a working transport with a client-side
-            // semantic problem. They do not advance the rolling window in
-            // either direction. In half-open they count as transport-health
-            // successes and follow the same configured hysteresis as 2xx/3xx
-            // probes before fully closing the circuit.
+        } else if (400...599).contains(statusCode) {
+            // 4xx responses and the permanent server failures (`501`, `505`,
+            // `506`, `508`, `510`, `511`) indicate a working transport with a
+            // request-specific problem. They do not advance the rolling
+            // window in either direction. In half-open they count as
+            // transport-health successes and follow the same configured
+            // hysteresis as 2xx/3xx probes before fully closing the circuit.
             if case .halfOpen = states[key]?.mode {
                 recordOutcome(key: key, isFailure: false, policy: policy, probe: probe)
             }

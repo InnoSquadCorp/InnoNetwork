@@ -77,7 +77,7 @@ _ = WebSocketConfiguration.safeDefaults()
         .handshakeServerUnavailable(let status),
         .handshakeTerminalHTTP(let status):
         _ = status
-    case .handshakeTransientNetwork(let error):
+    case .handshakeTransientNetwork(let error), .handshakeTerminalNetwork(let error):
         _ = error
     case .handshakeTimeout(let code):
         _ = code

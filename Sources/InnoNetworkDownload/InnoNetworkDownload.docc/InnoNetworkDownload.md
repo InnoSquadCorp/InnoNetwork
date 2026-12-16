@@ -35,8 +35,10 @@ never saved to the destination.
 - `DownloadTransferPack(acceptableStatusCodes:)` names the statuses that count
   as a finished transfer. The default is `200..<300`, which includes the `206`
   a resumed transfer returns.
-- `408`, `416`, `429`, and `5xx` are retried under ``DownloadRetryPack``. When
-  the budget runs out the task fails with
+- `408`, `416`, `429`, and `5xx` are retried under ``DownloadRetryPack``,
+  except `501`, `505`, `506`, `508`, `510`, and `511`, which answer every
+  attempt the same way and fail at once. When the budget runs out the task
+  fails with
   ``DownloadError/maxRetriesExceeded(lastError:)``; `lastError` is the failure
   of the final attempt.
 - A resumed transfer whose range the server rejects with `416`, or whose

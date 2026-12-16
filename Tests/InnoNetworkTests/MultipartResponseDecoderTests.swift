@@ -29,6 +29,48 @@ struct MultipartResponseDecoderTests {
         #expect(String(data: parts[1].data, encoding: .utf8) == "hello")
     }
 
+    @Test("Part header names are case-insensitive and repeated fields keep every value")
+    func partHeadersKeepRepeatedFieldsAndIgnoreNameCase() throws {
+        let body = """
+            --boundary
+            content-type: text/plain
+            Content-Language: en
+            CONTENT-LANGUAGE: ko
+
+            hello
+            --boundary--
+
+            """
+        let parts = try MultipartResponseDecoder().decode(
+            Data(body.utf8),
+            contentType: "multipart/mixed; boundary=boundary"
+        )
+
+        #expect(parts.count == 1)
+        let headers = parts[0].headers
+        #expect(headers["Content-Type"] == "text/plain")
+        #expect(headers.values(for: "content-language") == ["en", "ko"])
+        #expect(headers.map(\.name) == ["content-type", "Content-Language", "CONTENT-LANGUAGE"])
+    }
+
+    @Test("Streaming part headers keep repeated fields in wire order")
+    func streamingPartHeadersKeepRepeatedFields() async throws {
+        let body = "--b\r\nX-Tag: one\r\nx-tag: two\r\n\r\npayload\r\n--b--\r\n"
+        let input = AsyncStream<Data> { continuation in
+            continuation.yield(Data(body.utf8))
+            continuation.finish()
+        }
+        var started: [HTTPHeaders] = []
+        for try await event in MultipartStreamingResponseDecoder().decode(
+            input, contentType: "multipart/mixed; boundary=b")
+        {
+            if case .partStarted(let headers) = event { started.append(headers) }
+        }
+
+        #expect(started == [[HTTPHeader(name: "X-Tag", value: "one"), HTTPHeader(name: "x-tag", value: "two")]])
+        #expect(started.first?.value(for: "X-TAG") == "one, two")
+    }
+
     @Test("Preserves binary part data")
     func preservesBinaryPartData() throws {
         let binary = Data([0x00, 0xFF, 0x01, 0x02])

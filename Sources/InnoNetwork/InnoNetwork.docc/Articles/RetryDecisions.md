@@ -128,7 +128,7 @@ the circuit breaker, and ``NetworkErrorSummary/recovery`` read the same rule:
 
 | Failure | Retried |
 |---------|---------|
-| ``NetworkError/statusCode(_:)`` with `408`, `429`, or `5xx` | Yes |
+| ``NetworkError/statusCode(_:)`` with `408`, `429`, or a `5xx` other than `501`, `505`, `506`, `508`, `510`, and `511` | Yes |
 | ``NetworkError/statusCode(_:)`` with any other status | No |
 | ``NetworkError/reachability(_:_:_:)``, ``NetworkError/timeout(reason:underlying:)`` | Yes |
 | ``NetworkError/underlying(_:_:)`` (an unclassified transport error) | Yes, unless its `URLError` cannot change on a replay: an App Transport Security block, a malformed or unsupported URL, a redirect loop, an untrusted certificate, a refused credential, or a local file or size limit |
@@ -140,8 +140,8 @@ A policy rejection is a local decision and replaying the same request
 reproduces it. A session that cannot be renewed is not repaired by sending
 the request again. A refresh that failed for a reason that says nothing about
 the session — a connectivity failure, a timeout, or a `408`, `429`, or `5xx`
-from the refresh endpoint — keeps that failure's case and is retried like any
-other transient failure; see <doc:AuthRefresh>. A credential provider whose
+from the refresh endpoint — keeps that failure's case and is retried when that
+case is transient, like any other failure; see <doc:AuthRefresh>. A credential provider whose
 own transport fails transiently is treated the same way.
 
 A `304 Not Modified` that cannot be reconciled with the stored response is

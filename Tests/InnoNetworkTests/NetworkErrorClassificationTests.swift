@@ -31,6 +31,62 @@ struct NetworkErrorClassificationTests {
         #expect(NetworkError.trustEvaluationFailed(.missingServerTrust).isRetriableHint == false)
     }
 
+    @Test(
+        "Permanent server failures are not transient",
+        arguments: [501, 505, 506, 508, 510, 511]
+    )
+    func permanentServerFailuresAreNotTransient(_ statusCode: Int) {
+        let error = NetworkError.statusCode(response(statusCode: statusCode))
+        #expect(error.isTransient == false)
+        #expect(error.isRetriableHint == false)
+        #expect(NetworkError.isTransientServerFailure(statusCode: statusCode) == false)
+    }
+
+    @Test(
+        "Other server failures stay transient",
+        arguments: [500, 502, 503, 504, 507, 509, 520, 599]
+    )
+    func otherServerFailuresStayTransient(_ statusCode: Int) {
+        let error = NetworkError.statusCode(response(statusCode: statusCode))
+        #expect(error.isTransient)
+        #expect(error.isRetriableHint)
+        #expect(NetworkError.isTransientServerFailure(statusCode: statusCode))
+    }
+
+    @Test("Only 408, 429 and transient server failures are transient statuses")
+    func transientStatusCodesAreBounded() {
+        #expect(NetworkError.isTransientStatusCode(408))
+        #expect(NetworkError.isTransientStatusCode(429))
+        #expect(NetworkError.isTransientStatusCode(503))
+        for statusCode in [200, 304, 400, 404, 409, 501, 600] {
+            #expect(NetworkError.isTransientStatusCode(statusCode) == false, "\(statusCode)")
+        }
+        // The breaker counts server failures only: throttling is no evidence
+        // that the host is failing.
+        #expect(NetworkError.isTransientServerFailure(statusCode: 408) == false)
+        #expect(NetworkError.isTransientServerFailure(statusCode: 429) == false)
+    }
+
+    @Test("The default retry policy does not retry a permanent server failure")
+    func defaultRetryPolicySkipsPermanentServerFailures() {
+        let policy = ExponentialBackoffRetryPolicy(maxRetries: 2, retryDelay: 0)
+        let request = URLRequest(url: URL(string: "https://example.com/items")!)
+        let permanent = policy.shouldRetry(
+            error: .statusCode(response(statusCode: 501)),
+            retryIndex: 0,
+            request: request,
+            response: nil
+        )
+        let transient = policy.shouldRetry(
+            error: .statusCode(response(statusCode: 502)),
+            retryIndex: 0,
+            request: request,
+            response: nil
+        )
+        #expect(permanent == .noRetry)
+        #expect(transient == .retry)
+    }
+
     @Test("user visible hint suppresses programmer errors and cancellation")
     func userVisibleHintSuppressesProgrammerErrorsAndCancellation() {
         #expect(NetworkError.configuration(reason: .invalidBaseURL("bad")).isUserVisible == false)
