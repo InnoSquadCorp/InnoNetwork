@@ -772,7 +772,7 @@ struct DownloadTransferActivityLedgerTests {
 /// A stub harness whose watchdog is configured but never ticks on its own, so
 /// a test drives each sweep with ``sweepTimeout`` and finishes attempts
 /// through the production delegate.
-private struct WatchdogCommitFixture {
+struct WatchdogCommitFixture {
     struct StartedDownload {
         let task: DownloadTask
         let identifier: Int
@@ -888,13 +888,38 @@ private struct WatchdogCommitFixture {
         #expect(try Data(contentsOf: download.task.destinationURL) == body(for: download))
     }
 
+    /// Puts a regular file where the completion staging directory belongs,
+    /// so looking there for a completion journal fails.
+    func makeCompletionStagingUnreadable() throws {
+        let fileManager = FileManager.default
+        let stagingURL = harness.completionStager.directoryURL
+        if fileManager.fileExists(atPath: stagingURL.path) {
+            #expect(try fileManager.contentsOfDirectory(atPath: stagingURL.path).isEmpty)
+            try fileManager.removeItem(at: stagingURL)
+        }
+        try fileManager.createDirectory(
+            at: stagingURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("not a directory".utf8).write(to: stagingURL)
+        #expect(throws: (any Error).self) {
+            try harness.completionStager.hasArtifacts(forTaskID: "inspection-probe")
+        }
+    }
+
+    /// Undoes ``makeCompletionStagingUnreadable()``; the stager creates the
+    /// directory again when it next stages a payload.
+    func restoreCompletionStaging() throws {
+        try FileManager.default.removeItem(at: harness.completionStager.directoryURL)
+    }
+
     func cleanup() {
         try? FileManager.default.removeItem(at: rootURL)
     }
 }
 
 
-private actor WatchdogProbe<Value: Sendable> {
+actor WatchdogProbe<Value: Sendable> {
     private(set) var value: Value?
 
     func set(_ newValue: Value) {

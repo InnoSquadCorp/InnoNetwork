@@ -524,14 +524,26 @@ public actor DownloadManager {
 
     /// Claims destructive lifecycle admission for `taskID`, closing the
     /// completion admission of every attempt of the task.
-    func claimDestructiveLifecycle(taskID: String) async -> Bool {
-        guard await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID) else {
+    ///
+    /// The recovery evidence is inspected before the claim closes anything,
+    /// so a failed inspection refuses the claim and leaves a running attempt
+    /// able to deliver its file. Inspecting after the claim would leave that
+    /// attempt's completion refused with nothing to cancel it, and the task
+    /// `.downloading` for good. Evidence that appears between the two comes
+    /// from a completion this process stages, which the gate linearizes with
+    /// the claim.
+    ///
+    /// - Parameter checksRecoveryEvidence: `false` skips the inspection for a
+    ///   caller that already made it before it began, as a pause does before
+    ///   it cancels the attempt.
+    func claimDestructiveLifecycle(
+        taskID: String,
+        checksRecoveryEvidence: Bool = true
+    ) async -> Bool {
+        if checksRecoveryEvidence, await isCommitRecoveryProtected(taskID: taskID) {
             return false
         }
-        guard !(await isCommitRecoveryProtected(taskID: taskID)) else {
-            return false
-        }
-        return true
+        return await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID)
     }
 
     func commitRecoveryProtectedTaskIDs(

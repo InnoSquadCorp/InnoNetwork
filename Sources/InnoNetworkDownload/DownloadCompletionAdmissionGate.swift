@@ -312,10 +312,14 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
     }
 
-    /// Visible for tests: how many destructive lifecycle claims for `taskID`
-    /// wait for a stage in progress.
-    package func destructiveWaiterCount(taskID: String) -> Int {
-        state.withLock { $0.destructiveWaiters[taskID]?.count ?? 0 }
+    /// Visible for tests: how many lifecycle callers wait for a stage of
+    /// `taskID` in progress, to claim the task or to learn whether the stage
+    /// established a journal.
+    package func stageWaiterCount(taskID: String) -> Int {
+        state.withLock { state in
+            (state.destructiveWaiters[taskID]?.count ?? 0)
+                + (state.observationWaiters[taskID]?.count ?? 0)
+        }
     }
 
     /// Whether an attempt in `phase` may stage its completion. A reserved

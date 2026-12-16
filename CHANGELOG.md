@@ -361,6 +361,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   the cancellation. The attempt now keeps its admission until the watchdog
   commits to the cancellation, and the watchdog backs out when URLSession
   reports bytes or the finished file before then.
+- Leave a running download able to complete when `cancel(_:)`,
+  `cancelAll()`, `pause(_:)` or the inactivity watchdog cannot inspect the
+  completion staging folder. The command refused to act, as it must when it
+  cannot rule out a finished file awaiting recovery, but it had already
+  closed the attempt's completion admission, and a pause had also cancelled
+  the attempt: the finished file was refused and the task stayed
+  `.downloading`. The folder is now inspected before anything changes.
 
 ## [6.1.1] - 2026-10-07
 
