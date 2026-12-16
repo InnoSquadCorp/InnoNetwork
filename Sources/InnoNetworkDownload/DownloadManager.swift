@@ -485,7 +485,13 @@ public actor DownloadManager {
         }
     }
 
-    private func isCommitRecoveryProtected(taskID: String) async -> Bool {
+    /// Whether a completion journal, a commit in progress, or a finished
+    /// receipt owns `taskID`, so that no lifecycle command may end it.
+    ///
+    /// A failure to inspect the completion staging area counts as such
+    /// evidence: the task's records are kept rather than risk deleting what a
+    /// later launch needs to recover a finished file.
+    func isCommitRecoveryProtected(taskID: String) async -> Bool {
         if await completionAdmissionGate.hasJournalAfterStaging(taskID: taskID) {
             return true
         }
@@ -516,23 +522,10 @@ public actor DownloadManager {
         }
     }
 
-    /// Claims destructive lifecycle admission for `taskID`. With
-    /// `attemptIdentifier`, only that concrete URLSession attempt is closed,
-    /// so a newer attempt keeps its completion admission.
-    func claimDestructiveLifecycle(
-        taskID: String,
-        attemptIdentifier: Int? = nil
-    ) async -> Bool {
-        let admitted: Bool
-        if let attemptIdentifier {
-            admitted = await completionAdmissionGate.claimDestructiveLifecycle(
-                taskID: taskID,
-                taskIdentifier: attemptIdentifier
-            )
-        } else {
-            admitted = await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID)
-        }
-        guard admitted else {
+    /// Claims destructive lifecycle admission for `taskID`, closing the
+    /// completion admission of every attempt of the task.
+    func claimDestructiveLifecycle(taskID: String) async -> Bool {
+        guard await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID) else {
             return false
         }
         guard !(await isCommitRecoveryProtected(taskID: taskID)) else {

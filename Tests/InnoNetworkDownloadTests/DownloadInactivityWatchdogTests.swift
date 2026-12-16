@@ -363,50 +363,48 @@ struct DownloadInactivityWatchdogTests {
         await fixture.harness.manager.shutdown()
     }
 
-    @Test("Bytes reported after the cancellation claim do not stop the cancel in that sweep")
-    func activityAfterClaimStillCancels() async throws {
-        let fixture = try WatchdogCommitFixture(label: "inactivity-activity-after-claim")
+    @Test("Bytes reported while the attempt is reserved for cancellation keep it alive")
+    func activityAfterReservationPreventsCancel() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-activity-after-reservation")
         defer { fixture.cleanup() }
-        let started = try await fixture.startDownload(name: "revived-after-claim")
+        let started = try await fixture.startDownload(name: "revived-after-reservation")
         let points = try await fixture.sweepWithActivity(
             for: started,
-            at: .didClaimCancellation(taskIdentifier: started.identifier)
+            at: .didReserveCancellation(taskIdentifier: started.identifier)
         )
 
-        #expect(points.contains(.didClaimCancellation(taskIdentifier: started.identifier)))
-        // Like `cancel(_:)`, the watchdog never backs out once it holds the
-        // claim: the claim has already closed the attempt's completion
-        // admission, so backing out could strand a refused completion.
-        #expect(await started.task.state == .cancelled)
-        #expect(started.urlTask.cancelCount >= 1)
+        // The reservation leaves completion admission open, so the sweep can
+        // still back out when URLSession reports bytes before it commits.
+        #expect(
+            points == [
+                .willClaimCancellation(taskIdentifier: started.identifier),
+                .didReserveCancellation(taskIdentifier: started.identifier),
+            ]
+        )
+        #expect(await started.task.state == .downloading)
+        #expect(started.urlTask.cancelCount == 0)
+        try await fixture.expectCompletionAdmitted(for: started)
         await fixture.harness.manager.shutdown()
     }
 
-    @Test("A success completion refused after the cancellation claim ends the task cancelled in that sweep")
-    func completionRefusedAfterClaimEndsCancelled() async throws {
-        let fixture = try WatchdogCommitFixture(label: "inactivity-completion-after-claim")
+    @Test("A completion that arrives while the attempt is reserved for cancellation completes the task")
+    func completionAfterReservationCompletes() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-completion-after-reservation")
         defer { fixture.cleanup() }
-        let started = try await fixture.startDownload(name: "finished-after-claim")
+        let started = try await fixture.startDownload(name: "finished-after-reservation")
         let harness = fixture.harness
         let identifier = started.identifier
         await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
         try await Task.sleep(for: fixture.sweepTimeout * 3)
 
-        // After the claim, URLSession reports the last bytes and finishes the
-        // attempt. The closed admission refuses the stage, so no completion
-        // event is ever sent for it.
-        let finishedAfterClaim = WatchdogProbe<Bool>()
+        // Once the sweep has reserved the attempt, URLSession finishes it
+        // without reporting more bytes. The finished file must win.
+        let finishedAfterReservation = WatchdogProbe<Bool>()
         await harness.manager.setInactivitySweepObserver { point in
-            guard point == .didClaimCancellation(taskIdentifier: identifier) else { return }
-            harness.injectDelegateProgress(
-                taskIdentifier: identifier,
-                bytesWritten: 8,
-                totalBytesWritten: 8,
-                totalBytesExpectedToWrite: 8
-            )
+            guard point == .didReserveCancellation(taskIdentifier: identifier) else { return }
             do {
                 try fixture.finish(started)
-                await finishedAfterClaim.set(true)
+                await finishedAfterReservation.set(true)
             } catch {
                 Issue.record("Could not deliver the finished attempt: \(error)")
             }
@@ -414,9 +412,61 @@ struct DownloadInactivityWatchdogTests {
         await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
         await harness.manager.setInactivitySweepObserver(nil)
 
-        #expect(await finishedAfterClaim.value == true)
+        #expect(await finishedAfterReservation.value == true)
+        #expect(started.urlTask.cancelCount == 0)
+        #expect(await waitForTaskState(started.task, timeout: 5.0) { $0.isTerminal })
+        #expect(await started.task.state == .completed, "the watchdog must not lose a file that finished in time")
+        #expect(try Data(contentsOf: started.task.destinationURL) == fixture.body(for: started))
+        await harness.manager.shutdown()
+    }
+
+    @Test("Bytes reported after the cancellation is committed do not stop it in that sweep")
+    func activityAfterCommitStillCancels() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-activity-after-commit")
+        defer { fixture.cleanup() }
+        let started = try await fixture.startDownload(name: "revived-after-commit")
+        let points = try await fixture.sweepWithActivity(
+            for: started,
+            at: .didCommitCancellation(taskIdentifier: started.identifier)
+        )
+
+        #expect(points.last == .didCommitCancellation(taskIdentifier: started.identifier))
+        // Like `cancel(_:)`, the watchdog never backs out once it committed:
+        // the attempt's completion admission is closed by then.
+        #expect(await started.task.state == .cancelled)
+        #expect(started.urlTask.cancelCount >= 1)
+        await fixture.harness.manager.shutdown()
+    }
+
+    @Test("A success completion refused after the cancellation is committed ends the task cancelled")
+    func completionRefusedAfterCommitEndsCancelled() async throws {
+        let fixture = try WatchdogCommitFixture(label: "inactivity-completion-after-commit")
+        defer { fixture.cleanup() }
+        let started = try await fixture.startDownload(name: "finished-after-commit")
+        let harness = fixture.harness
+        let identifier = started.identifier
+        await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+        try await Task.sleep(for: fixture.sweepTimeout * 3)
+
+        // After the commit, URLSession finishes the attempt. The closed
+        // admission refuses the stage, so no completion event is ever sent
+        // for it, and the task must not be left downloading.
+        let finishedAfterCommit = WatchdogProbe<Bool>()
+        await harness.manager.setInactivitySweepObserver { point in
+            guard point == .didCommitCancellation(taskIdentifier: identifier) else { return }
+            do {
+                try fixture.finish(started)
+                await finishedAfterCommit.set(true)
+            } catch {
+                Issue.record("Could not deliver the finished attempt: \(error)")
+            }
+        }
+        await harness.manager.cancelInactiveDownloads(timeout: fixture.sweepTimeout)
+        await harness.manager.setInactivitySweepObserver(nil)
+
+        #expect(await finishedAfterCommit.value == true)
         #expect(try harness.completionStager.hasArtifacts(forTaskID: started.task.id) == false)
-        #expect(await started.task.state == .cancelled, "the task must not be left downloading on a finished attempt")
+        #expect(await started.task.state == .cancelled)
         #expect(started.urlTask.cancelCount >= 1)
         await harness.manager.shutdown()
     }
@@ -810,7 +860,8 @@ private struct WatchdogCommitFixture {
         let identifier = download.identifier
         await harness.manager.setInactivitySweepObserver { reached in
             switch reached {
-            case .willClaimCancellation(identifier), .didClaimCancellation(identifier):
+            case .willClaimCancellation(identifier), .didReserveCancellation(identifier),
+                .didCommitCancellation(identifier):
                 await observed.append(reached)
             default:
                 return

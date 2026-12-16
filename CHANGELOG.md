@@ -354,6 +354,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   removal had returned, so a response of the previous account that was being
   stored at sign-out was served after `removeAll()`. The store now deletes the
   body it wrote instead.
+- Let a download that finishes while the inactivity watchdog is about to
+  cancel it complete. The watchdog closed the attempt's completion admission
+  before it checked the attempt a last time, so a file that finished in
+  between was refused and deleted, and bytes reported in between did not stop
+  the cancellation. The attempt now keeps its admission until the watchdog
+  commits to the cancellation, and the watchdog backs out when URLSession
+  reports bytes or the finished file before then.
 
 ## [6.1.1] - 2026-10-07
 
