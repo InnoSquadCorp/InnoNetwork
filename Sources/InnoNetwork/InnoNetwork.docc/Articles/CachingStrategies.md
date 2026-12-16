@@ -89,12 +89,17 @@ values, and `Accept-Language` is included so locale-specific responses do not
 cross-pollute. URL fragments are ignored because they are not sent to the server.
 Cookies that the client's `URLSession` adds from its cookie store when it sends
 the request are part of the key as well, as a SHA-256 fingerprint of the
-cookies that the store holds for the URL. A response is stored only while the
-store still adds those cookies, so after an account switch the next request
-goes to the origin, and a response that the origin answered for other cookies
-— a background refresh sent after the switch, for example — is not stored
-under the earlier key. An endpoint whose cookies change on every response
-therefore rarely hits the cache.
+cookies that the store holds for the URL. A response is stored only if the
+store still adds those cookies when the response is stored, so after an
+account switch the next request goes to the origin, and a response that the
+origin answered for other cookies — a background refresh sent after the
+switch, for example — is not stored under the earlier key. An endpoint whose
+cookies change on every response therefore rarely hits the cache. The check
+reads the cookie store, not the cookies that URLSession sent: if the store
+switches to other cookies and back while a request is in flight, that
+request's response can still be stored under the earlier key. Call
+``DefaultNetworkClient/cancelAll()`` before switching accounts to rule this
+out.
 Responses to requests carrying `Authorization` are stored only when the origin
 explicitly permits it with `Cache-Control: public`, `must-revalidate`, or
 `s-maxage`.

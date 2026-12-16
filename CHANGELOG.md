@@ -354,9 +354,12 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   app switched accounts, the next account was served the previous account's
   cached response. The key now holds a SHA-256 fingerprint of the cookies that
   the store adds for the URL, never the cookies themselves, and a response is
-  stored only while the store still adds those cookies, so a response the
-  origin answered for another account, a background refresh included, is not
-  stored under the earlier account's key. As a result, an endpoint whose
+  stored only if the store still adds those cookies when it is stored, so a
+  response the origin answered for another account after a switch, a
+  background refresh included, is not stored under the earlier account's key.
+  The check reads the cookie store, not the cookies a request was sent with,
+  so a switch to another account and back while a request is in flight goes
+  unnoticed. As a result, an endpoint whose
   cookies change on every response rarely hits the cache, and
   `PersistentResponseCache` does not store a response to a request that
   carries cookies from the store unless `storesAuthenticatedResponses` is

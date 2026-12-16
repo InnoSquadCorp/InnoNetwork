@@ -59,6 +59,13 @@ request was keyed with. Two consequences follow:
   default `storesAuthenticatedResponses: false` it does not store the
   response.
 
+The check reads the cookie store when the response is stored, not the cookies
+that URLSession sent with the request. If the app switches to another account
+and back while a request is in flight, that request's response can still be
+stored under the first account's key. Call `DefaultNetworkClient.cancelAll()`
+before switching accounts to rule this out; it also cancels background
+refreshes.
+
 Request coalescing (`RequestCoalescingPolicy`) keys requests by the same
 fingerprint: a request joins an in-flight transport only when the cookie
 store adds the same cookies to it, so a request made after an account switch

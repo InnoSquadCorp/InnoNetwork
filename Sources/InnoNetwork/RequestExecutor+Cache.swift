@@ -743,7 +743,9 @@ extension RequestExecutor {
         // an account switch before the request was sent, possibly by a
         // background refresh long after the key was built, or a cookie that
         // this response set — the response may belong to cookies the key does
-        // not name, so it is not stored under that key.
+        // not name, so it is not stored under that key. The check reads the
+        // store as it is now, not the cookies URLSession sent, so a switch
+        // that was undone before this point goes unnoticed.
         guard
             cacheKey.cookieStoreFingerprint
                 == ResponseCacheKey.cookieStoreFingerprint(of: cookieStoreHeader(for: request))
