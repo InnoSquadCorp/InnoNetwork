@@ -239,12 +239,17 @@ struct RFC9111ComplianceTests {
 
     // MARK: - must-revalidate
 
-    @Test("must-revalidate disables stale-while-revalidate stale window")
+    @Test("must-revalidate disables the stale-while-revalidate stale window with or without the adapter")
     func mustRevalidateBlocksStaleWindow() {
         let storedAt = Date()
         let cached = CachedResponse(
             data: Data("payload".utf8),
             headers: ["Cache-Control": "must-revalidate"],
+            storedAt: storedAt
+        )
+        let unrestricted = CachedResponse(
+            data: Data("payload".utf8),
+            headers: ["Cache-Control": "public"],
             storedAt: storedAt
         )
         let inner = ResponseCachePolicy.staleWhileRevalidate(maxAge: .seconds(10), staleWindow: .seconds(60))
@@ -253,18 +258,20 @@ struct RFC9111ComplianceTests {
         // 30 seconds past storedAt → inside the inner stale window (10+60 = 70s).
         let now = storedAt.addingTimeInterval(30)
 
-        switch inner.prepare(cached: cached, now: now) {
+        switch inner.prepare(cached: unrestricted, now: now) {
         case .returnStaleAndRevalidate:
             break
         default:
-            Issue.record("inner policy should hit the stale window without must-revalidate enforcement")
+            Issue.record("an entry without must-revalidate should hit the stale window")
         }
 
-        switch adapter.prepare(cached: cached, now: now) {
-        case .revalidate(let attached):
-            #expect(attached == cached, "must-revalidate must force a conditional revalidation, not bypass")
-        default:
-            Issue.record("adapter should force revalidation when must-revalidate is set on a stale entry")
+        for policy in [inner, adapter] {
+            switch policy.prepare(cached: cached, now: now) {
+            case .revalidate(let attached):
+                #expect(attached == cached, "must-revalidate must force a conditional revalidation, not bypass")
+            default:
+                Issue.record("\(policy) should force revalidation when must-revalidate is set on a stale entry")
+            }
         }
     }
 

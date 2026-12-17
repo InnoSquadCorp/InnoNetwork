@@ -15,6 +15,9 @@ struct DownloadManagerState {
     var backgroundRestoreSnapshotPrepared = false
     var backgroundRestoreBoundaryPending = false
     var backgroundRestoreEventsFinished = false
+    /// Publishes provisional restore failures if Foundation never sends
+    /// `urlSessionDidFinishEvents`; cancelled once the boundary closes.
+    var backgroundRestoreBoundaryDeadlineTask: Task<Void, Never>?
     var pendingBackgroundSessionCompletions: [@Sendable () -> Void] = []
 
     // Transfer command serialization and manager-owned workers.

@@ -576,6 +576,12 @@ public actor DownloadManager {
     /// `application(_:handleEventsForBackgroundURLSession:completionHandler:)`
     /// entry point. That method is synchronous, so this entry point is
     /// `nonisolated` to avoid forcing callers to await.
+    ///
+    /// The completion is called on the main thread once the session reports
+    /// that it delivered every queued event. ``shutdown()`` calls a
+    /// completion that is still waiting, and a completion supplied after
+    /// shutdown is called at once, because an invalidated session reports no
+    /// more events.
     public nonisolated func handleBackgroundSessionCompletion(
         _ identifier: String, completion: @escaping @Sendable () -> Void
     ) {
@@ -585,7 +591,12 @@ public actor DownloadManager {
             completion()
             return
         }
-        backgroundCompletionStore.set(completion)
+        guard backgroundCompletionStore.set(completion) else {
+            // Shutdown already invalidated the session, which reports no
+            // more finished events, and returned the handlers it held.
+            completion()
+            return
+        }
     }
 
     deinit {

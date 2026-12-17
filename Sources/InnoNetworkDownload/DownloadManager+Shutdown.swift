@@ -45,6 +45,9 @@ extension DownloadManager {
         let inactivityWatchdogTask = managerState.inactivityWatchdogTask
         inactivityWatchdogTask?.cancel()
         managerState.inactivityWatchdogTask = nil
+        let restoreBoundaryDeadlineTask = managerState.backgroundRestoreBoundaryDeadlineTask
+        restoreBoundaryDeadlineTask?.cancel()
+        managerState.backgroundRestoreBoundaryDeadlineTask = nil
 
         let delegateConsumerTask = delegateConsumerTaskHandle.withLock { task -> Task<Void, Never>? in
             let current = task
@@ -79,6 +82,7 @@ extension DownloadManager {
         // session had already been invalidated.
         await waitForShutdownTrackedOperationsToDrain()
         await inactivityWatchdogTask?.value
+        await restoreBoundaryDeadlineTask?.value
 
         // Seal every durable row before invalidating the session. If the
         // process is killed between URLSession cancellation and the later
@@ -185,6 +189,13 @@ extension DownloadManager {
         // the correct lifecycle boundary: pending transfers die immediately
         // and the OS releases the session identifier and delegate.
         await invalidationBarrier.wait()
+        // An invalidated session never calls `urlSessionDidFinishEvents`, so
+        // nothing else would return the UIKit completion handlers still held
+        // here: one the app handed over that no finished-events report
+        // claimed, or one claimed while restoration had not yet prepared its
+        // boundary. Return them now; a handler handed over later returns at
+        // once.
+        await releaseBackgroundSessionCompletionsForShutdown()
         // App callbacks never hold the delegate FIFO or Foundation's
         // background-events completion. They remain part of the strong
         // external shutdown contract, however: stop callback admission only
@@ -198,6 +209,20 @@ extension DownloadManager {
 
     nonisolated var isShutdown: Bool {
         lifecycleGate.isShutdown
+    }
+
+    private func releaseBackgroundSessionCompletionsForShutdown() async {
+        let completions =
+            managerState.pendingBackgroundSessionCompletions
+            + backgroundCompletionStore.close()
+        managerState.pendingBackgroundSessionCompletions.removeAll()
+        guard !completions.isEmpty else { return }
+        // UIKit requires its completion handlers on the main thread.
+        await MainActor.run {
+            for completion in completions {
+                completion()
+            }
+        }
     }
 
     func beginShutdownTrackedOperation() -> Bool {

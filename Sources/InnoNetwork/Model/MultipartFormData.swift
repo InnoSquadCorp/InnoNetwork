@@ -401,8 +401,33 @@ public struct MultipartFormData: Sendable {
         try handle.write(contentsOf: Data("--\(boundary)--\r\n".utf8))
     }
 
+    /// The `Content-Type` value that announces ``boundary``.
+    ///
+    /// RFC 2046 lets a boundary contain `(`, `)`, `,`, `/`, `:`, `=` and `?`,
+    /// which are not HTTP token characters, so such a boundary is written as
+    /// a quoted string (`boundary="a:b"`). A boundary made only of token
+    /// characters, like the default one, is written as is.
     public var contentTypeHeader: String {
-        "multipart/form-data; boundary=\(boundary)"
+        "multipart/form-data; boundary=\(Self.boundaryParameterValue(boundary))"
+    }
+
+    /// Quotes `boundary` unless every character is an RFC 9110 token
+    /// character. The initializer keeps only RFC 2046 boundary characters,
+    /// none of which is `"` or `\`, so quoting never needs escapes.
+    static func boundaryParameterValue(_ boundary: String) -> String {
+        boundary.unicodeScalars.allSatisfy(isHTTPTokenScalar) ? boundary : "\"\(boundary)\""
+    }
+
+    private static func isHTTPTokenScalar(_ scalar: UnicodeScalar) -> Bool {
+        switch scalar.value {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A:
+            return true
+        // ! # $ % & ' * + - . ^ _ ` | ~
+        case 0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E, 0x5E, 0x5F, 0x60, 0x7C, 0x7E:
+            return true
+        default:
+            return false
+        }
     }
 
     /// Estimated encoded size in bytes, used by the executor to decide whether
