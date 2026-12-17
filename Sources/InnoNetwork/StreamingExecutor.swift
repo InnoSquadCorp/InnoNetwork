@@ -461,12 +461,6 @@ package struct StreamingExecutor: Sendable {
                 !configuration.requestSigners.isEmpty || !request.requestSigners.isEmpty
             let signingContext =
                 hasRequestSigners ? baseContext.restrictingSignedRequestSharing() : baseContext
-            let (transportRequest, context) = CredentialedURLCacheIsolation.isolate(
-                urlRequest,
-                context: signingContext,
-                sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames,
-                session: session
-            )
             // The stream handshake takes part in the host's circuit breaker:
             // an open circuit rejects it before transport, and its outcome
             // (status or transport failure) is recorded. Bytes delivered
@@ -474,13 +468,13 @@ package struct StreamingExecutor: Sendable {
             // a long-lived stream normally ends by disconnecting.
             let circuitPolicy = configuration.circuitBreakerPolicy
             let circuitProbe = try await executionRuntime.circuitBreakers.prepare(
-                request: transportRequest,
+                request: urlRequest,
                 policy: circuitPolicy
             )
             let streamPermit: StreamingTransportPermit
             do {
                 streamPermit = try await acquireStreamingTransportPermit(
-                    request: transportRequest,
+                    request: urlRequest,
                     requestID: requestID,
                     retryIndex: retryIndex,
                     configuration: configuration,
@@ -510,6 +504,15 @@ package struct StreamingExecutor: Sendable {
                     ),
                     requestID: requestID,
                     observers: configuration.eventObservers
+                )
+                // Decided after every wait, right before the handshake is
+                // sent: the session's cookie store can change while it waits
+                // for the circuit breaker, quota or admission.
+                let (transportRequest, context) = CredentialedURLCacheIsolation.isolate(
+                    urlRequest,
+                    context: signingContext,
+                    sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames,
+                    session: session
                 )
                 let bytes: URLSession.AsyncBytes
                 let response: URLResponse

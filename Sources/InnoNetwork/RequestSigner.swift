@@ -148,10 +148,11 @@ package extension URLRequest {
 package enum CredentialedURLCacheIsolation {
     /// Returns `request` and `context` as they must reach `session`.
     ///
-    /// The cookie store is read here rather than reused from the cache key:
-    /// the key is not built when neither the response cache nor coalescing
-    /// is enabled, and the store can change while a request waits for rate
-    /// limiting or admission after it was keyed.
+    /// Callers call this after their last wait, right before the session
+    /// sends the request. The cookie store is read here rather than reused
+    /// from the cache key: the key is not built when neither the response
+    /// cache nor coalescing is enabled, and the store can change while a
+    /// request waits for rate limiting or admission after it was keyed.
     package static func isolate(
         _ request: URLRequest,
         context: NetworkRequestContext,

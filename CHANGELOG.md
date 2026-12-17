@@ -395,7 +395,9 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   response from `URLCache`. Such a request is now treated like one with a
   `Cookie` header: it never stores its response there, and under the default
   `.useProtocolCachePolicy` it does not read it either. The store is checked
-  for the request's own URL, not for the target of a redirect.
+  right before the request or stream handshake is sent, after any wait for
+  quota or admission, and for the request's own URL, not for the target of a
+  redirect.
 - Keep a response out of `PersistentResponseCache` when `removeAll()`,
   `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
   being stored. The store wrote its body file and added its entry after the

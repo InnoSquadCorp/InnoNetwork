@@ -1,5 +1,7 @@
 import Foundation
+import InnoNetworkTestSupport
 import Testing
+import os
 
 @testable import InnoNetwork
 
@@ -143,6 +145,58 @@ struct CookieStoreURLCacheIsolationTests {
         #expect(requests.allSatisfy { $0.cachePolicy == .reloadIgnoringLocalCacheData })
         #expect(contexts.allSatisfy { !$0.allowsURLCacheStorage })
     }
+
+    @Test("A stream handshake that waits for local quota is isolated by the cookies the store holds when it is sent")
+    func streamHandshakeIsolationAfterQuotaWait() async throws {
+        let clock = TestClock()
+        let configuration = NetworkConfiguration(
+            baseURL: try #require(URL(string: "https://api.example.com")),
+            networkMonitor: nil,
+            advancedRateLimitPolicy: AdvancedRateLimitPolicy(
+                algorithm: .tokenBucket(capacity: 1, refillPerSecond: 0.1)
+            )
+        )
+        let runtime = RequestExecutionRuntime(
+            configuration: configuration,
+            inFlight: InFlightRegistry(),
+            clock: clock
+        )
+        // Spend the only token, so that the handshake waits for the next.
+        let quotaRequest = URLRequest(url: try #require(URL(string: "https://api.example.com/events")))
+        let reservation = try #require(try await runtime.rateLimit?.reserve(for: quotaRequest))
+        #expect(await runtime.rateLimit?.commit(reservation) == nil)
+
+        let session = CookieStoreRecordingSession(storeCookie: nil)
+        let (sequence, sink) = StreamingOutputSequence<String>.make(buffering: .backpressured)
+        let executor = StreamingExecutor(session: session, eventHub: NetworkEventHub())
+        let execution = Task {
+            await executor.run(
+                request: CookieProbeStream(),
+                requestID: UUID(),
+                configuration: configuration,
+                executionRuntime: runtime,
+                sink: sink
+            )
+        }
+
+        // The store holds no cookie when the handshake starts waiting; the
+        // account signs in before it is sent.
+        #expect(await clock.waitForWaiters(count: 1))
+        session.setStoreCookie("sid=account-a")
+        clock.advance(by: .seconds(10))
+
+        var iterator = sequence.makeAsyncIterator()
+        await #expect(throws: NetworkError.self) {
+            _ = try await iterator.next()
+        }
+        await execution.value
+
+        let requests = await session.requests
+        let contexts = await session.contexts
+        try #require(requests.count == 1 && contexts.count == 1)
+        #expect(requests[0].cachePolicy == .reloadIgnoringLocalCacheData)
+        #expect(!contexts[0].allowsURLCacheStorage)
+    }
 }
 
 private struct CookieProbeStream: StreamingAPIDefinition {
@@ -157,19 +211,25 @@ private struct CookieProbeStream: StreamingAPIDefinition {
     }
 }
 
-/// Records what reaches transport. Its cookie store adds `storeCookie` to a
-/// request without its own `Cookie` header, as URLSession's does.
+/// Records what reaches transport. Its cookie store adds the cookie it holds
+/// to a request without its own `Cookie` header, as URLSession's does.
 private actor CookieStoreRecordingSession: CookieStoreSession {
-    let storeCookie: String?
+    private let storeCookie: OSAllocatedUnfairLock<String?>
     private(set) var requests: [URLRequest] = []
     private(set) var contexts: [NetworkRequestContext] = []
 
     init(storeCookie: String?) {
-        self.storeCookie = storeCookie
+        self.storeCookie = OSAllocatedUnfairLock(initialState: storeCookie)
+    }
+
+    /// Replaces the cookie the store holds, as signing in or out does.
+    nonisolated func setStoreCookie(_ cookie: String?) {
+        storeCookie.withLock { $0 = cookie }
     }
 
     nonisolated func cookieStoreHeaderValue(for request: URLRequest) -> String? {
-        request.value(forHTTPHeaderField: "Cookie") == nil ? storeCookie : nil
+        guard request.value(forHTTPHeaderField: "Cookie") == nil else { return nil }
+        return storeCookie.withLock { $0 }
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
