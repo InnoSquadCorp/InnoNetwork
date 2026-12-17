@@ -129,13 +129,14 @@ package extension URLRequest {
 
 /// Keeps `URLSession`'s own cache out of a request that carries a credential.
 ///
-/// `URLCache` keys entries by URL and ignores credential headers, so a
-/// response fetched for one identity could otherwise be served to, or stored
-/// for, the next identity that requests the same URL. Signed and
+/// `URLCache` keys entries by URL and ignores credential headers and cookies,
+/// so a response fetched for one identity could otherwise be served to, or
+/// stored for, the next identity that requests the same URL. Signed and
 /// request-security transports already isolate themselves through
 /// `preparingForSignedTransport()` and a restricted request context; this
 /// covers every other way a credential reaches the request — a request
-/// interceptor or a session token — at the last point before transport.
+/// interceptor, a session token, or a cookie that the session's cookie store
+/// adds — at the last point before transport.
 ///
 /// A credentialed request never lets the per-task delegate store its response
 /// in `URLCache`, and under the default `.useProtocolCachePolicy` it does not
@@ -145,26 +146,39 @@ package extension URLRequest {
 /// `URLCache` by name. The library's own response cache, which keys entries
 /// by credential fingerprint, is not affected.
 package enum CredentialedURLCacheIsolation {
+    /// Returns `request` and `context` as they must reach `session`.
+    ///
+    /// Callers call this after their last wait, right before the session
+    /// sends the request. The cookie store is read here rather than reused
+    /// from the cache key: the key is not built when neither the response
+    /// cache nor coalescing is enabled, and the store can change while a
+    /// request waits for rate limiting or admission after it was keyed.
     package static func isolate(
         _ request: URLRequest,
         context: NetworkRequestContext,
-        sensitiveHeaderNames: Set<String>
+        sensitiveHeaderNames: Set<String>,
+        session: any URLSessionProtocol
     ) -> (request: URLRequest, context: NetworkRequestContext) {
-        guard request.carriesCredentialHeader(sensitiveHeaderNames: sensitiveHeaderNames) else {
-            return (request, context)
-        }
         switch request.cachePolicy {
         case .returnCacheDataElseLoad, .returnCacheDataDontLoad:
             // An explicit cache-first choice for this request.
             return (request, context)
-        case .useProtocolCachePolicy:
-            var isolated = request
-            isolated.cachePolicy = .reloadIgnoringLocalCacheData
-            return (isolated, context.disallowingURLCacheStorage())
         default:
+            break
+        }
+        guard
+            request.carriesCredentialHeader(sensitiveHeaderNames: sensitiveHeaderNames)
+                || (session as? any CookieStoreSession)?.cookieStoreHeaderValue(for: request) != nil
+        else {
+            return (request, context)
+        }
+        guard request.cachePolicy == .useProtocolCachePolicy else {
             // Already bypasses cached data on load; a reload would still
             // store the response for the next reader of the shared cache.
             return (request, context.disallowingURLCacheStorage())
         }
+        var isolated = request
+        isolated.cachePolicy = .reloadIgnoringLocalCacheData
+        return (isolated, context.disallowingURLCacheStorage())
     }
 }

@@ -283,14 +283,16 @@ values. The credential rule below applies to them as well.
 Independently of the preset, a request that reaches transport with a
 credential header — `Authorization`, `Proxy-Authorization`, `Cookie`,
 `X-API-Key`, `X-Auth-Token`, or a header listed in
-`CachePack(sensitiveHeaderNames:)` — never has its response stored in
-`URLCache`, whatever its cache policy, and under the default
-`.useProtocolCachePolicy` it is sent with `.reloadIgnoringLocalCacheData`, so
-it does not read `URLCache` either. Only an explicitly cache-first policy,
-`.returnCacheDataElseLoad` or `.returnCacheDataDontLoad`, opts out. The check
-runs after request interceptors and token application, so it covers a
-credential that your own interceptor attaches, with either preset, and it
-applies to stream handshakes as well. In 6.x such a response could be served
+`CachePack(sensitiveHeaderNames:)` — or with cookies that the session's
+cookie store adds to it never has its response stored in `URLCache`, whatever
+its cache policy, and under the default `.useProtocolCachePolicy` it is sent
+with `.reloadIgnoringLocalCacheData`, so it does not read `URLCache` either.
+Only an explicitly cache-first policy, `.returnCacheDataElseLoad` or
+`.returnCacheDataDontLoad`, opts out. The check runs after request
+interceptors and token application, so it covers a credential that your own
+interceptor attaches, with either preset, and it applies to stream handshakes
+as well. The cookie store is checked for the request's own URL, not for the
+target of a redirect. In 6.x such a response could be served
 from, and stored in, `URLCache`. The library's response cache (``CachePack``)
 is not affected.
 
@@ -389,7 +391,7 @@ with more detail.
 | A body-limit, open-circuit, queue, or non-HTTP failure arrives as `.policyRejected`; a session that cannot be renewed or a credential failure arrives as `.authentication`. `.underlying` domain checks and `default` arms no longer match them, and ``NetworkError/errorCode`` is the specific code instead of `4001`. | Code, analytics, and alerts keyed on `.underlying` or `4001` | Not possible; match the new cases |
 | `URLError.dataNotAllowed`, `.internationalRoamingOff`, and `.callIsActive` arrive as `.reachability(.cellularDataUnavailable, …)` instead of `.underlying`, so the network wait, `stale-if-error`, and stream resume apply to them. | Code that matched these codes inside `.underlying`; dashboards keyed on `4001` | Not possible; match the new reason |
 | `advanced` uses a 30 s timeout, the protocol cache policy, and 256-event buffers. | Every client built with `advanced` | The ``TransportPack`` and ``ObservabilityPack`` values in the table above |
-| A request with a credential header never stores its response in `URLSession`'s cache, and under the protocol cache policy does not read it either, with either preset. | Apps that relied on `URLCache` for authenticated requests | No exact equivalent; reuse responses through ``CachePack``, or choose a cache-first policy explicitly |
+| A request with a credential header, or with cookies that the session's cookie store adds to it, never stores its response in `URLSession`'s cache, and under the protocol cache policy does not read it either, with either preset. | Apps that relied on `URLCache` for authenticated requests, cookie-authenticated ones included | No exact equivalent; reuse responses through ``CachePack``, or choose a cache-first policy explicitly |
 | `waitsForNetworkChanges` waits only after a connectivity failure, for requests, stream handshakes, and downloads. | Apps that relied on the wait to space out retries after server errors | Lengthen the backoff delay |
 | Only a session that cannot be renewed becomes `.authentication(.refreshFailed)`, which is not retried, for the proactive refresh and the replay after a `401` alike. | Refresh closures that throw their own error type for a network problem | Rethrow the `URLError` or ``NetworkError`` |
 | A credential provider's transient transport failure keeps its secret-free classification, is retried, and does not use up the request's single renewal. | ``RequestSecurity`` providers that call a backend | Throw your own error type from the provider |

@@ -348,6 +348,15 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   observed. A URL rejected by admission now also reaches the error handler,
   and a subscription still being registered when the task ended receives the
   outcome instead of an empty stream.
+- Make `DefaultNetworkClient(configuration:)` declare that it keeps no
+  cookies. The documentation said that the client installed cookie storage of
+  its own, but the bare `HTTPCookieStorage()` it installed never kept a
+  cookie, so the client neither stored `Set-Cookie` cookies nor sent stored
+  ones. Its session now has no cookie store, accepts no cookies and adds none,
+  so it sends the same requests as before, and a `Cookie` header that a
+  request sets itself is still sent as it is. An app that needs cookies passes
+  a session with a cookie store to
+  `DefaultNetworkClient(configuration:session:)`.
 - Key the response cache by the cookies that the client's `URLSession` adds
   from its cookie store. Those cookies reach the origin without appearing in
   the request the cache key was built from, so after a cookie-authenticated
@@ -378,12 +387,35 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   receives that response. Listing `Cookie` in
   `RequestCoalescingPolicy.excludedHeaderNames` leaves these cookies out of
   the key as well.
+- Keep `URLSession`'s own cache out of a request that carries cookies from
+  the session's cookie store. `URLCache` keys entries by URL alone, and the
+  credential check read only the request's headers, which do not hold these
+  cookies until URLSession sends the request, so after a cookie-authenticated
+  app switched accounts, the next account was served the previous account's
+  response from `URLCache`. Such a request is now treated like one with a
+  `Cookie` header: it never stores its response there, and under the default
+  `.useProtocolCachePolicy` it does not read it either. The store is checked
+  right before the request or stream handshake is sent, after any wait for
+  quota or admission, and for the request's own URL, not for the target of a
+  redirect.
 - Keep a response out of `PersistentResponseCache` when `removeAll()`,
   `invalidate(_:)` or `invalidateTargetURI(_:)` runs while that response is
   being stored. The store wrote its body file and added its entry after the
   removal had returned, so a response of the previous account that was being
   stored at sign-out was served after `removeAll()`. The store now deletes the
   body it wrote instead.
+- Keep a response out of `PersistentResponseCache` when its request was in
+  flight as `removeAll()` ran. The clients' cache mutation fence did not know
+  about `removeAll()`, so a response of the previous account that arrived
+  after sign-out was stored and then served. `removeAll()` now retires the
+  write tokens of every client configured with that cache, so those clients
+  do not store a response to a request that had already reached the response
+  cache, and it waits for a store that such a client already began. A request
+  takes its token when it reaches the cache, after its interceptors, its
+  session token and any refresh it waits for, so a request still being
+  prepared when `removeAll()` runs can still store its response, and so can a
+  client whose cache wraps the `PersistentResponseCache`, because the wrapper
+  has a fence of its own.
 - Let a download that finishes while the inactivity watchdog is about to
   cancel it complete. The watchdog closed the attempt's completion admission
   before it checked the attempt a last time, so a file that finished in

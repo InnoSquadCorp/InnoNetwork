@@ -55,6 +55,50 @@ struct CacheMutationLifetimeTests {
         #expect(await coordinator.trackedTargetCount == 0)
     }
 
+    @Test("Holding every target waits for a leased target, retires older tokens and keeps later leases out")
+    func holdingAllTargets() async {
+        let coordinator = ResponseCacheMutationCoordinator()
+        let token = await coordinator.writeToken(for: "https://example.com/a")
+        await coordinator.acquire(targetURI: token.targetURI)
+
+        let hold = Task { await coordinator.acquireAllTargets() }
+        while await coordinator.allTargetsWaiterCount == 0 { await Task.yield() }
+        // A store that holds a lease is still current while the hold waits.
+        #expect(await coordinator.isCurrent(token))
+        let laterLease = Task { await coordinator.acquire(targetURI: "https://example.com/b") }
+        while await coordinator.heldOutWaiterCount == 0 { await Task.yield() }
+
+        await coordinator.release(targetURI: token.targetURI)
+        await hold.value
+        #expect(await coordinator.isCurrent(token) == false)
+        #expect(await coordinator.heldOutWaiterCount == 1)
+
+        await coordinator.releaseAllTargets()
+        await laterLease.value
+        let replacement = await coordinator.writeToken(for: token.targetURI)
+        #expect(await coordinator.isCurrent(replacement))
+        await coordinator.release(targetURI: "https://example.com/b")
+    }
+
+    @Test("A second hold on every target goes before a lease that waited behind the first")
+    func consecutiveHolds() async {
+        let coordinator = ResponseCacheMutationCoordinator()
+        await coordinator.acquireAllTargets()
+        let second = Task { await coordinator.acquireAllTargets() }
+        while await coordinator.allTargetsWaiterCount == 0 { await Task.yield() }
+        let lease = Task { await coordinator.acquire(targetURI: "https://example.com/a") }
+        while await coordinator.heldOutWaiterCount == 0 { await Task.yield() }
+
+        await coordinator.releaseAllTargets()
+        await second.value
+        #expect(await coordinator.heldOutWaiterCount == 1)
+
+        await coordinator.releaseAllTargets()
+        await lease.value
+        #expect(await coordinator.heldOutWaiterCount == 0)
+        await coordinator.release(targetURI: "https://example.com/a")
+    }
+
     @Test("Released old generations cannot invalidate a newer writer")
     func oldTokenCleanupPreservesNewGeneration() async {
         let coordinator = ResponseCacheMutationCoordinator()

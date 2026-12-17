@@ -211,6 +211,13 @@ public struct NetworkConfiguration: Sendable {
     /// `URLSession` and want a starting point that matches the session-level
     /// parts of this configuration surface.
     ///
+    /// The returned value keeps the process-wide `HTTPCookieStorage.shared`
+    /// and `URLCache.shared` of `.default`. The session that
+    /// `DefaultNetworkClient(configuration:)` builds from it replaces both:
+    /// it keeps no cookies, and its URL cache is its own and lives in memory.
+    /// A client that needs cookies sets `httpCookieStorage` on the returned
+    /// value and passes the resulting session.
+    ///
     /// Adopters that need to swap `httpCookieStorage` for multi-account
     /// isolation, configure proxy/HTTP2/TLS settings, or otherwise mutate
     /// `URLSessionConfiguration` should call this method, mutate the

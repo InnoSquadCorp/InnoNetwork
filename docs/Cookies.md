@@ -1,9 +1,13 @@
 # Cookie Storage Isolation
 
 `DefaultNetworkClient(configuration:)` creates a fresh `URLSession` from
-`URLSessionConfiguration.default`, then installs per-client cookie storage and
-an in-memory URL cache. That default avoids accidental leakage across clients,
-but some apps still need an explicit cookie surface in three common scenarios:
+`URLSessionConfiguration.default`, gives it an in-memory URL cache of its own,
+and keeps no cookies: the session neither stores the cookies that responses
+set nor adds stored cookies to requests. A `Cookie` header that a request sets
+itself, in an endpoint or a request interceptor, is still sent as it is. That
+default keeps clients from leaking cookies to one another. An app that needs
+cookies passes a session whose configuration has a cookie store, as shown
+below, typically in one of three scenarios:
 
 - A single app signed into **multiple accounts** at once (B2B SaaS,
   family-account switchers, on-call rotations).
@@ -83,10 +87,23 @@ still join it. The multi-account registry rules this out too. Listing
 `Cookie` in `excludedHeaderNames` leaves these cookies out of the coalescing
 key.
 
+## Cookies and URLSession's cache
+
+`URLSession`'s own `URLCache` keys entries by URL and ignores cookies. A
+request to which the session's cookie store adds cookies is therefore treated
+like one with a `Cookie` header: its response is never stored in `URLCache`,
+and under the default `.useProtocolCachePolicy` it does not read `URLCache`
+either. Only an explicitly cache-first policy, `.returnCacheDataElseLoad` or
+`.returnCacheDataDontLoad`, reads and stores `URLCache` by URL, whichever
+account's cookies the request carries. The store is checked for the request's
+own URL, not for the target of a redirect.
+
 ## Cookie-free clients
 
-For SDKs or RPC-style clients that should not persist cookies at all,
-disable the storage entirely instead of swapping it out:
+`DefaultNetworkClient(configuration:)` is already cookie-free. When you build
+the session yourself, for an SDK or an RPC-style client that should not
+persist cookies at all, disable the storage the same way instead of swapping
+it out:
 
 ```swift
 let sessionConfig = config.makeURLSessionConfiguration()
@@ -102,9 +119,10 @@ incoming `Set-Cookie` header would be a bug, not a feature.
 
 The pattern below scales the per-client cookie jar up to N accounts
 without leaking cookies across them. Each `AccountID` owns its own
-storage, its own configuration, and its own `URLSession`, so the
-`Authorization` header is the only state that needs to be swapped per
-caller — cookies stay separated automatically.
+cookie storage, its own URL cache, its own configuration, and its own
+`URLSession`, so the `Authorization` header is the only state that needs
+to be swapped per caller — cookies and cached responses stay separated
+automatically.
 
 ```swift
 actor AccountSessionRegistry {
@@ -122,6 +140,10 @@ actor AccountSessionRegistry {
         let config = NetworkConfiguration.safeDefaults(baseURL: baseURL)
         let sessionConfig = config.makeURLSessionConfiguration()
         sessionConfig.httpCookieStorage = storage
+        sessionConfig.urlCache = URLCache(
+            memoryCapacity: 4 * 1_024 * 1_024,
+            diskCapacity: 0
+        )
         let session = URLSession(configuration: sessionConfig)
         let client = DefaultNetworkClient(configuration: config, session: session)
         clients[accountID] = client
@@ -129,6 +151,12 @@ actor AccountSessionRegistry {
     }
 }
 ```
+
+`makeURLSessionConfiguration()` keeps the process-wide `URLCache.shared`.
+A URL cache per account matters for requests with a cache-first policy,
+which read and store `URLCache` by URL whatever cookies they carry: with
+one cache for every account, one account could be answered with
+another's response.
 
 When an account signs out, drop the corresponding entry from
 `clients` and call `storage.removeCookies(since: .distantPast)` to

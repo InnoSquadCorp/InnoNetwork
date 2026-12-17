@@ -131,8 +131,9 @@ A `401` that the server returns after a successful refresh stays
 `URLSession`'s cache keys entries by URL, not by credential. A request that
 reaches transport with a credential header — `Authorization`,
 `Proxy-Authorization`, `Cookie`, `X-API-Key`, `X-Auth-Token`, or a header
-listed in `CachePack(sensitiveHeaderNames:)` — therefore never has its
-response stored in that cache, whatever its cache policy. Under the default
+listed in `CachePack(sensitiveHeaderNames:)` — or with cookies that the
+session's cookie store adds to it therefore never has its response stored in
+that cache, whatever its cache policy. Under the default
 `.useProtocolCachePolicy` it does not read the cache either: it is sent with
 `.reloadIgnoringLocalCacheData`. Only an explicitly cache-first policy,
 `.returnCacheDataElseLoad` or `.returnCacheDataDontLoad`, opts out of both. The

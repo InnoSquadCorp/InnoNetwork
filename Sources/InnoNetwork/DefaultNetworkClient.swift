@@ -274,9 +274,14 @@ public final class DefaultNetworkClient: NetworkClient, UploadNetworkClient, Sen
     ///     base URL, interceptors, retry policy, and observability hooks.
     ///
     /// The default session is constructed with
-    /// ``NetworkConfiguration/makeURLSessionConfiguration()`` plus per-client
-    /// cookie storage and an in-memory URL cache. Pass `URLSession.shared` or
-    /// another explicit session only when process-wide session state is
+    /// ``NetworkConfiguration/makeURLSessionConfiguration()`` and a URL cache
+    /// of its own that lives in memory. It keeps no cookies: it neither
+    /// stores the cookies that responses set nor adds stored cookies to
+    /// requests, though a `Cookie` header that a request sets itself is sent
+    /// as it is. An app that needs cookies passes a session whose
+    /// configuration has a cookie store to
+    /// ``init(configuration:session:)``. Pass `URLSession.shared` or another
+    /// explicit session only when process-wide session state is
     /// intentional.
     public convenience init(configuration: NetworkConfiguration) {
         let session = Self.makeDefaultURLSession(configuration: configuration)
@@ -328,7 +333,13 @@ public final class DefaultNetworkClient: NetworkClient, UploadNetworkClient, Sen
 
     static func makeDefaultURLSession(configuration: NetworkConfiguration) -> URLSession {
         let urlConfiguration = configuration.makeURLSessionConfiguration()
-        urlConfiguration.httpCookieStorage = HTTPCookieStorage()
+        // The default client keeps no cookies: it neither stores `Set-Cookie`
+        // cookies nor adds stored ones, as in 6.x, where a bare
+        // `HTTPCookieStorage()` stored nothing. A `Cookie` header that the
+        // app sets on a request is still sent as it is.
+        urlConfiguration.httpCookieStorage = nil
+        urlConfiguration.httpCookieAcceptPolicy = .never
+        urlConfiguration.httpShouldSetCookies = false
         urlConfiguration.urlCache = URLCache(
             memoryCapacity: URLCache.shared.memoryCapacity,
             diskCapacity: 0,
