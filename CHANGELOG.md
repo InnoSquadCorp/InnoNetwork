@@ -409,11 +409,13 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   about `removeAll()`, so a response of the previous account that arrived
   after sign-out was stored and then served. `removeAll()` now retires the
   write tokens of every client configured with that cache, so those clients
-  do not store a response to a request whose interceptors had already run,
-  and it waits for a store that such a client already began. A request still
-  in an interceptor takes its token after `removeAll()` and can still store
-  its response, and so can a client whose cache wraps the
-  `PersistentResponseCache`, because the wrapper has a fence of its own.
+  do not store a response to a request that had already reached the response
+  cache, and it waits for a store that such a client already began. A request
+  takes its token when it reaches the cache, after its interceptors, its
+  session token and any refresh it waits for, so a request still being
+  prepared when `removeAll()` runs can still store its response, and so can a
+  client whose cache wraps the `PersistentResponseCache`, because the wrapper
+  has a fence of its own.
 - Let a download that finishes while the inactivity watchdog is about to
   cancel it complete. The watchdog closed the attempt's completion admission
   before it checked the attempt a last time, so a file that finished in

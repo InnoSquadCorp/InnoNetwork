@@ -644,12 +644,14 @@ public actor PersistentResponseCache: ResponseCache {
     /// A ``set(_:_:)`` that is still writing its body when this runs stores
     /// nothing, so a response of the previous session that is being stored
     /// during sign-out does not come back after this returns. Nor does a
-    /// response to a request whose interceptors ran before this call, from a
-    /// client configured with this cache itself: the client does not store
-    /// that response. A store that such a client already began finishes
-    /// before the entries are removed, so this can wait for it. A request
-    /// that is still in an interceptor when this runs, and a client whose
-    /// cache wraps this one, can still store a response after this returns.
+    /// response to a request that had reached this cache before this call,
+    /// from a client configured with this cache itself: the client does not
+    /// store that response. A store that such a client already began
+    /// finishes before the entries are removed, so this can wait for it. A
+    /// request reaches the cache once it is prepared, after its
+    /// interceptors, its session token and any refresh it waits for. A
+    /// request still being prepared when this runs, and a client whose cache
+    /// wraps this one, can still store a response after this returns.
     public func removeAll() async {
         // Clients store a response only while the write token they took
         // before sending the request is current. Holding every target of
