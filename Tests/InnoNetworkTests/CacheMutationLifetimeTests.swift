@@ -117,6 +117,36 @@ struct CacheMutationLifetimeTests {
         #expect(await coordinator.trackedTargetCount == 1)
     }
 
+    @Test("A request that starts once a hold on every target is granted takes a current token")
+    func requestStartedAfterGrantTakesCurrentToken() async {
+        let coordinator = ResponseCacheMutationCoordinator()
+        let targetURI = "https://example.com/a"
+        await coordinator.acquire(targetURI: targetURI)
+        let startedBefore = coordinator.currentEpoch
+        let hold = Task { await coordinator.acquireAllTargets() }
+        while await coordinator.allTargetsWaiterCount == 0 { await Task.yield() }
+
+        // Releasing the lease grants the hold. A request that starts in the
+        // same actor step, before the holder resumes, starts after the grant.
+        let startedAfterGrant = await Self.releaseLeaseAndStartRequest(on: coordinator, targetURI: targetURI)
+        await hold.value
+        #expect(startedAfterGrant != startedBefore)
+        let token = await coordinator.writeToken(for: "https://example.com/b", startedIn: startedAfterGrant)
+        #expect(await coordinator.isCurrent(token))
+        await coordinator.releaseAllTargets()
+        #expect(await coordinator.isCurrent(token))
+    }
+
+    /// Releases the lease on `targetURI` and returns the epoch that a request
+    /// starting in the same actor step reads.
+    private static func releaseLeaseAndStartRequest(
+        on coordinator: isolated ResponseCacheMutationCoordinator,
+        targetURI: String
+    ) -> ResponseCacheMutationCoordinator.Epoch {
+        coordinator.release(targetURI: targetURI)
+        return coordinator.currentEpoch
+    }
+
     @Test("A second hold on every target goes before a lease that waited behind the first")
     func consecutiveHolds() async {
         let coordinator = ResponseCacheMutationCoordinator()

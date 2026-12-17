@@ -650,8 +650,11 @@ public actor PersistentResponseCache: ResponseCache {
     /// waiting for its session token or a refresh, being replayed after a
     /// refresh or retried, or already sent. A store that such a client
     /// already began finishes before the entries are removed, so this can
-    /// wait for it. A client whose cache wraps this one can still store a
-    /// response after this returns.
+    /// wait for it. An operation handle from `start(_:replaySafety:deadline:)`
+    /// counts once its request starts executing, not when the handle is
+    /// returned or records `.started`: if this finishes before then, the
+    /// client can store that response. A client whose cache wraps this one
+    /// can still store a response after this returns.
     public func removeAll() async {
         // Clients store a response only while the write token they took
         // before sending the request is current. Holding every target of

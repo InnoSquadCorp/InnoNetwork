@@ -418,9 +418,12 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `removeAll()` was called, whether it was still being prepared, waiting for
   a refresh, being replayed after one or retried, or already sent; with
   request coalescing, such a request no longer shares a transport with a
-  request that started afterwards either. A client whose cache wraps the
-  `PersistentResponseCache` can still store a response afterwards, because
-  the wrapper has a fence of its own.
+  request that started afterwards either. An operation handle from
+  `start(_:replaySafety:deadline:)` counts once its request starts executing,
+  not when the handle is returned or records `.started`: a `removeAll()` that
+  finishes before then does not keep that response out. A client whose cache
+  wraps the `PersistentResponseCache` can still store a response afterwards,
+  because the wrapper has a fence of its own.
 - Let a download that finishes while the inactivity watchdog is about to
   cancel it complete. The watchdog closed the attempt's completion admission
   before it checked the attempt a last time, so a file that finished in

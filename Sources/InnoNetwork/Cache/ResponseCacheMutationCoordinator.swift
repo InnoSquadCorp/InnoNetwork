@@ -146,15 +146,17 @@ package actor ResponseCacheMutationCoordinator {
     /// ``releaseAllTargets()``: no ``acquire(targetURI:)`` returns in
     /// between.
     ///
-    /// Every write token issued before this returns stops being current, and
-    /// so does every token that a request which started before this returns
-    /// takes later, so a client does not store a response it requested
-    /// before, even one whose request was still being prepared. A store
-    /// already under a lease finishes first. A cache that removes all of its
-    /// entries holds every target while it does.
+    /// Every write token issued before the hold is granted stops being
+    /// current, and so does every token that a request which started before
+    /// then takes later, so a client does not store a response it requested
+    /// before, even one whose request was still being prepared. A request
+    /// that starts once the hold is granted keeps a current token; its store
+    /// waits for ``releaseAllTargets()``. A store already under a lease
+    /// finishes first. A cache that removes all of its entries holds every
+    /// target while it does.
     package func acquireAllTargets() async {
         if !holdsAllTargets, allTargetsWaiters.isEmpty, activeTargets.isEmpty {
-            holdsAllTargets = true
+            grantAllTargets()
         } else {
             // `grantAllTargetsIfIdle()` holds every target for this caller
             // before it resumes it.
@@ -162,12 +164,6 @@ package actor ResponseCacheMutationCoordinator {
                 allTargetsWaiters.append(continuation)
             }
         }
-        // One actor step retires the tokens issued so far and every token a
-        // request that started before it asks for later. No tombstones are
-        // necessary: old live tokens fail the identity check, as after
-        // ``advanceGeneration(for:)``.
-        grantedHolds.withLock { $0 += 1 }
-        generations.removeAll()
     }
 
     /// Ends the hold that ``acquireAllTargets()`` took.
@@ -199,9 +195,23 @@ package actor ResponseCacheMutationCoordinator {
         guard !holdsAllTargets, activeTargets.isEmpty, !allTargetsWaiters.isEmpty else {
             return false
         }
-        holdsAllTargets = true
+        grantAllTargets()
         allTargetsWaiters.removeFirst().resume()
         return true
+    }
+
+    /// Holds every target for a caller of ``acquireAllTargets()``.
+    ///
+    /// The step that grants the hold also retires the tokens issued so far
+    /// and advances the epoch. A token that a request which started before
+    /// takes later is therefore not current either, while a request that
+    /// starts after this step, even before a waiting caller resumes, reads
+    /// the new epoch. No tombstones are necessary: old live tokens fail the
+    /// identity check, as after ``advanceGeneration(for:)``.
+    private func grantAllTargets() {
+        holdsAllTargets = true
+        grantedHolds.withLock { $0 += 1 }
+        generations.removeAll()
     }
 
     package func isCurrent(_ token: WriteToken) -> Bool {
