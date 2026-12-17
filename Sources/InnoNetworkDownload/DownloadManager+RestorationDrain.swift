@@ -25,7 +25,50 @@ extension DownloadManager {
             await finalizeBackgroundRestoreBoundary()
             await invokePendingBackgroundSessionCompletions()
             managerState.backgroundRestoreEventsFinished = false
+        } else {
+            scheduleBackgroundRestoreBoundaryDeadline()
         }
+    }
+
+    /// How long background-mode restoration waits for
+    /// `urlSessionDidFinishEvents` before it publishes the failures it holds
+    /// provisionally.
+    ///
+    /// Foundation sends that report after it relaunches the app to deliver
+    /// session events. When the user opens the app instead, the report may
+    /// never come, and without a deadline those failures would never reach
+    /// ``DownloadManager/events(for:)`` or the failure handler. Foundation
+    /// delivers events queued for a reattached session right after the
+    /// session is created, so a completion that misses this window is
+    /// treated as lost: its task stays failed.
+    static let backgroundRestoreBoundaryGracePeriod: Duration = .seconds(10)
+
+    private func scheduleBackgroundRestoreBoundaryDeadline() {
+        // Shutdown cancels a scheduled deadline; refusing to schedule once it
+        // began keeps a restoration that was already preparing from leaving
+        // one behind.
+        guard !isShutdown,
+            managerState.backgroundRestoreBoundaryPending,
+            managerState.backgroundRestoreBoundaryDeadlineTask == nil
+        else { return }
+        let clock = failureCoordinator.clock
+        managerState.backgroundRestoreBoundaryDeadlineTask = Task { [weak self] in
+            do {
+                try await clock.sleep(for: Self.backgroundRestoreBoundaryGracePeriod)
+            } catch {
+                // Cancelled: the official boundary or shutdown closed it.
+                return
+            }
+            await self?.finalizeBackgroundRestoreBoundaryAtDeadline()
+        }
+    }
+
+    private func finalizeBackgroundRestoreBoundaryAtDeadline() async {
+        // Cleared first so finalization cannot cancel the task running it.
+        managerState.backgroundRestoreBoundaryDeadlineTask = nil
+        guard beginShutdownTrackedOperation() else { return }
+        defer { finishShutdownTrackedOperation() }
+        await finalizeBackgroundRestoreBoundary()
     }
 
     func handleBackgroundRestoreEventsFinished(
@@ -46,6 +89,8 @@ extension DownloadManager {
     private func finalizeBackgroundRestoreBoundary() async {
         guard managerState.backgroundRestoreBoundaryPending else { return }
         managerState.backgroundRestoreBoundaryPending = false
+        managerState.backgroundRestoreBoundaryDeadlineTask?.cancel()
+        managerState.backgroundRestoreBoundaryDeadlineTask = nil
 
         // Foundation has now delivered every message that was queued for the
         // reattached background session. Close the one-shot restoration

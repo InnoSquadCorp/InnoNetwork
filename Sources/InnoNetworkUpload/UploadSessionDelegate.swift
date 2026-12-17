@@ -6,12 +6,17 @@ package final class UploadBackgroundCompletionStore: Sendable {
     private struct State {
         var callback: (@Sendable () -> Void)?
         var eventsFinished = false
+        var isClosed = false
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
+    /// Stores the UIKit completion handler, or returns it when it must be
+    /// called now: the session already reported finished events, or
+    /// ``close()`` ran because the session is invalidated.
     package func set(_ value: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)? {
         state.withLock { state in
+            guard !state.isClosed else { return value }
             guard state.eventsFinished else {
                 state.callback = value
                 return nil
@@ -24,6 +29,7 @@ package final class UploadBackgroundCompletionStore: Sendable {
 
     package func markEventsFinished() -> (@Sendable () -> Void)? {
         state.withLock { state in
+            guard !state.isClosed else { return nil }
             guard let callback = state.callback else {
                 state.eventsFinished = true
                 return nil
@@ -31,6 +37,19 @@ package final class UploadBackgroundCompletionStore: Sendable {
             state.callback = nil
             state.eventsFinished = false
             return callback
+        }
+    }
+
+    /// Refuses later handlers and returns the stored one that no
+    /// finished-events report claimed. Shutdown calls this once the session
+    /// is invalidated, because Foundation reports no more events.
+    package func close() -> (@Sendable () -> Void)? {
+        state.withLock { state in
+            state.isClosed = true
+            state.eventsFinished = false
+            let unclaimed = state.callback
+            state.callback = nil
+            return unclaimed
         }
     }
 }

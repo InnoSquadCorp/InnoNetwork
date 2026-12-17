@@ -129,6 +129,10 @@ with the system's `allDownloadTasks()`:
   `urlSessionDidFinishEvents(forBackgroundURLSession:)` confirms that Foundation
   delivered every message queued before session reattachment. A valid download
   completion arriving after the task inventory snapshot can therefore still win.
+  Foundation sends that report only after it relaunches the app for session
+  events, so when the user opens the app instead the failure is published 10
+  seconds after restoration. A completion arriving after that point is treated
+  as lost, and its task stays failed.
 - Tasks that exist in the system but are not persisted are cancelled (they are foreign).
 - Paused tasks with durable resume data can be restored from persistence even when
   `URLSession` no longer reports a live task.

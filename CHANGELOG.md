@@ -168,6 +168,19 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   lose a rotated refresh token before the application stored it, and removing
   the renewal at once let a second renewal exchange the same token. A request
   that arrives meanwhile joins the running renewal.
+- Revalidate a response stored with `Cache-Control: must-revalidate` under
+  `.staleWhileRevalidate` once it is past `maxAge`, instead of returning it
+  from the stale window. Only `.rfc9111Compliant(wrapping:)` honoured the
+  directive before, although the default storage rules keep an
+  `Authorization` response because the origin sent it. Freshness directives
+  such as `max-age` still apply only through the adapter.
+- Publish a download restoration failure 10 seconds after a background-mode
+  `DownloadManager` restores when `urlSessionDidFinishEvents` has not arrived
+  by then. Foundation sends that report only after it relaunches the app for
+  session events, so after a launch by the user the failure stayed
+  provisional: the task was `.failed`, but `events(for:)` and the failure
+  handler never received it. A completion that arrives after the deadline no
+  longer wins over the failure.
 
 ### Removed
 
@@ -440,6 +453,27 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   closed the attempt's completion admission, and a pause had also cancelled
   the attempt: the finished file was refused and the task stayed
   `.downloading`. The folder is now inspected before anything changes.
+- End a WebSocket task at once with `.manual` when `disconnect(_:closeCode:)`
+  is called while its opening handshake is in flight or while it waits to
+  reconnect. Foundation answers the cancellation of a socket that never opened
+  without a close callback, so the task waited for the close-handshake
+  timeout, 3 seconds by default, and then reported `.handshakeTimeout`.
+- Return the system's background-session completion handler from
+  `DownloadManager.shutdown()` and `UploadManager.shutdown()`. An invalidated
+  session never reports finished events, so a handler handed over before
+  shutdown was never called, and neither was one handed over after it; the
+  second is now called at once. `UploadManager` also calls the handler on the
+  main thread, as UIKit requires, instead of on its own executor.
+- Quote a `MultipartFormData` boundary in the `Content-Type` header when it
+  contains `(`, `)`, `,`, `/`, `:`, `=` or `?`. RFC 2046 allows these in a
+  boundary, but an unquoted HTTP parameter value cannot contain them, and
+  InnoNetwork's own multipart parser rejected the header. The default
+  boundary is unchanged.
+- Count event-pipeline drops once when a partition or consumer reports again
+  after more than 60 seconds of silence. The aggregate snapshot forgot the
+  last cumulative count along with the activity, so the next report added
+  every earlier drop to `totalDroppedEventCount` and `overflowEventCount`
+  again.
 
 ## [6.1.1] - 2026-10-07
 

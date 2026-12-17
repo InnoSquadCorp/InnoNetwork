@@ -852,9 +852,10 @@ struct DownloadRestorationLifecycleTests {
 
         // An unscoped finish from ordinary app activity must be discarded.
         #expect(store.take().map { _ in true } == nil)
-        store.set {
+        let stored = store.set {
             callCount.withLock { $0 += 1 }
         }
+        #expect(stored)
         #expect(callCount.withLock { $0 } == 0)
 
         // Only the next finish event paired with this registered UIKit batch

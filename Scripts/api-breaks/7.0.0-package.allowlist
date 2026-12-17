@@ -41,5 +41,6 @@ API breakage: func AppendLogDownloadTaskStore.transitionResumeState(id:from:to:r
 API breakage: func DownloadTaskStore.transitionResumeState(id:from:to:resumeData:) has been renamed to func transitionResumeState(id:fromAny:to:resumeData:)
 API breakage: func DownloadTaskStore.discardCommit(id:metadata:) has been added as a protocol requirement
 API breakage: constructor ResponseCacheKey.init(request:sensitiveHeaderNames:) has been removed
+API breakage: func BackgroundCompletionStore.set(_:) has return type change from () to Swift.Bool
 API breakage: func ResponseCacheMutationCoordinator.writeToken(for:) has been renamed to func writeToken(for:startedIn:)
 API breakage: func RequestExecutor.execute(_:configuration:requestBuilder:runtime:retryIndex:requestID:) has been renamed to func execute(_:configuration:requestBuilder:runtime:retryIndex:requestID:responseCacheEpoch:)

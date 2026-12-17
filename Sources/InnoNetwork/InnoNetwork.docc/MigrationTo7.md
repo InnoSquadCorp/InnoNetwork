@@ -351,7 +351,11 @@ catalogs describe the new behavior:
   retried, which moves the kept file again, or cancelled, which deletes it.
   `DownloadError.maxRetriesExceeded` becomes
   `.maxRetriesExceeded(lastError:)`, and `.unacceptableStatusCode(_:)` is
-  added. An automatic retry resumes from the failed attempt's resume data, a
+  added. In background mode, a restoration failure is published 10 seconds
+  after restoration when `urlSessionDidFinishEvents` has not arrived, as after
+  a launch by the user, and `shutdown()` calls a background-session
+  completion handler that is still waiting, as `UploadManager.shutdown()`
+  does. An automatic retry resumes from the failed attempt's resume data, a
   transfer that followed a redirect resumes from its target instead of
   restarting from byte 0 (and restarts from the source at once if the target
   refuses),
@@ -412,6 +416,9 @@ with more detail.
 | Cookies that the client's `URLSession` adds from its cookie store are part of the response cache key as a SHA-256 fingerprint, and a response is stored only while the store still adds them. Endpoints whose cookies change on every response rarely hit the cache, and `PersistentResponseCache` stores these responses only with `storesAuthenticatedResponses: true`. | Apps that cache responses to requests that carry stored cookies; custom caches that read ``ResponseCacheKey/headers`` | Not configurable |
 | With request coalescing enabled, cookies that the client's `URLSession` adds from its cookie store are part of the coalescing key as a SHA-256 fingerprint, so requests keyed with different cookie-store cookies no longer share a transport. The key reads the store when a request is keyed, not when its transport is sent: if the account switches while a transport waits for rate limiting or admission, every request that joined it receives the new account's response, and after a switch back a request keyed under the first account can still join it. Give each account its own client and cookie store to rule this out. | Apps that enable ``RequestCoalescingPolicy`` and authenticate with cookies from a cookie store | List `Cookie` in ``RequestCoalescingPolicy/excludedHeaderNames``, which also leaves a request's own `Cookie` header out of the key |
 | A WebSocket task that already ended replays its outcome once to `events(for:)` and `addEventListener`, and a URL rejected inside `connect` reaches the error handler. | Code that subscribes after a task ended | Not configurable |
+| `.staleWhileRevalidate` revalidates a response stored with `Cache-Control: must-revalidate` once it is past `maxAge` instead of returning it from the stale window. | Apps whose origins send `must-revalidate`, including authenticated responses stored because of it | Not configurable |
+| `disconnect` during a WebSocket opening handshake or reconnect wait ends the task at once with `.manual` instead of `.handshakeTimeout` after the close-handshake timeout. | Code that expected `.handshakeTimeout` after its own disconnect | Not configurable |
+| A custom multipart boundary containing `(`, `)`, `,`, `/`, `:`, `=`, or `?` is quoted in the `Content-Type` header. | Servers or tests that compare the header text exactly | Choose a boundary without those characters |
 
 Downloads validate the HTTP status, resume a retry from resume data, and honor
 `pause(_:)` during a retry wait, including after a relaunch. A WebSocket

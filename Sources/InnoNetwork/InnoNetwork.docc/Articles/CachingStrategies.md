@@ -24,6 +24,9 @@ Available modes:
 - `.networkOnly` always goes to the network and skips both cache reads and writes, so an existing cache stays untouched while callers still get fresh data.
 - `.cacheFirst(maxAge:)` returns fresh cached data and revalidates stale cached data with `If-None-Match` when an ETag is present.
 - `.staleWhileRevalidate(maxAge:staleWindow:)` returns stale data inside the stale window and refreshes it in the background.
+  A response stored with `Cache-Control: no-cache` is revalidated on every use, and
+  one stored with `must-revalidate` is revalidated once past `maxAge` instead of
+  being returned from the stale window.
 - `.staleIfError(wrapping:)` permits an otherwise stale entry to recover an
   eligible transient failure only when the stored response carries a valid
   `stale-if-error=N` directive.

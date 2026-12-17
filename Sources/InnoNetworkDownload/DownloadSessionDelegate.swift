@@ -741,23 +741,46 @@ package final class DownloadSessionDelegateCallbacks: Sendable {
 
 
 package final class BackgroundCompletionStore: Sendable {
-    private let completions = OSAllocatedUnfairLock<[@Sendable () -> Void]>(
-        initialState: []
-    )
+    private struct State {
+        var completions: [@Sendable () -> Void] = []
+        var isClosed = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     package init() {}
 
     /// Registers the UIKit completion handler synchronously with the public
     /// nonisolated entry point. A `didFinishEvents` observed without a handler
     /// is intentionally not latched into a later, unrelated background batch.
-    package func set(_ newCompletion: @escaping @Sendable () -> Void) {
-        completions.withLock { $0.append(newCompletion) }
+    ///
+    /// Returns `false` without storing the handler once ``close()`` has run:
+    /// the session is invalidated and will never claim it, so the caller
+    /// must call it.
+    package func set(_ newCompletion: @escaping @Sendable () -> Void) -> Bool {
+        state.withLock { state in
+            guard !state.isClosed else { return false }
+            state.completions.append(newCompletion)
+            return true
+        }
     }
 
     package func take() -> (@Sendable () -> Void)? {
-        completions.withLock { stored in
-            guard !stored.isEmpty else { return nil }
-            return stored.removeFirst()
+        state.withLock { state in
+            guard !state.completions.isEmpty else { return nil }
+            return state.completions.removeFirst()
+        }
+    }
+
+    /// Refuses later handlers and returns every stored one that no
+    /// `urlSessionDidFinishEvents` claimed. Shutdown calls this once the
+    /// session is invalidated, because Foundation reports no more events.
+    package func close() -> [@Sendable () -> Void] {
+        state.withLock { state in
+            state.isClosed = true
+            let unclaimed = state.completions
+            state.completions.removeAll()
+            return unclaimed
         }
     }
 }

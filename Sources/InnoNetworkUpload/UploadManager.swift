@@ -598,6 +598,12 @@ public actor UploadManager {
 
     /// Installs the one-shot completion supplied by the application delegate
     /// for this background session.
+    ///
+    /// The completion is called on the main thread once the session reports
+    /// that it delivered every queued event. ``shutdown()`` calls a
+    /// completion that is still waiting, and a completion supplied after
+    /// shutdown is called at once, because an invalidated session reports no
+    /// more events.
     public nonisolated func handleBackgroundEvents(
         completion: @escaping @Sendable () -> Void
     ) {
@@ -647,8 +653,21 @@ public actor UploadManager {
             return result
         }
         await consumer?.value
+        // An invalidated session never reports finished events, so nothing
+        // else would return a UIKit completion handler still held here. A
+        // handler handed over later returns at once.
+        if let unclaimed = backgroundCompletionStore.close() {
+            await MainActor.run { unclaimed() }
+        }
         await eventHub.shutdown()
         releaseClaimedIdentifierIfNeeded()
+    }
+
+    /// Calls the UIKit completion handler on the main thread, as UIKit
+    /// requires, once the session reports finished background events.
+    private func releaseFinishedBackgroundEvents() async {
+        guard let callback = backgroundCompletionStore.markEventsFinished() else { return }
+        await MainActor.run { callback() }
     }
 
     private func process(_ event: UploadDelegateEvent) async {
@@ -660,7 +679,7 @@ public actor UploadManager {
             case .invalidated:
                 await invalidationBarrier.complete()
             case .backgroundEventsFinished:
-                backgroundCompletionStore.markEventsFinished()?()
+                await releaseFinishedBackgroundEvents()
             default:
                 break
             }
@@ -670,7 +689,7 @@ public actor UploadManager {
         case .invalidated:
             await invalidationBarrier.complete()
         case .backgroundEventsFinished:
-            backgroundCompletionStore.markEventsFinished()?()
+            await releaseFinishedBackgroundEvents()
         case .capacityExceeded(let limit):
             identifierCapacityExceeded = true
             delegateCapacityFailure = .delegateBufferExceeded(limit: limit)

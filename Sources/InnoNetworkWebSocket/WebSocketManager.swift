@@ -365,6 +365,15 @@ public actor WebSocketManager {
         await executeLifecycleEffectsAfterLockedApply(transition, for: task)
     }
 
+    /// Closes the connection with `closeCode`.
+    ///
+    /// An open socket sends a close frame and waits for the peer's reply for
+    /// at most the configured close-handshake timeout; a peer that never
+    /// replies ends the task with ``WebSocketCloseDisposition/handshakeTimeout(_:)``.
+    /// A socket whose opening handshake has not finished, or that is waiting
+    /// for a reconnect attempt, has no close handshake to wait for: the
+    /// transport is cancelled and the task ends at once with
+    /// ``WebSocketCloseDisposition/manual(_:)``.
     public func disconnect(_ task: WebSocketTask, closeCode: WebSocketCloseCode = .normalClosure) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
@@ -379,13 +388,24 @@ public actor WebSocketManager {
 
         let disconnectError: WebSocketError? = makeManualDisconnectError(closeCode: closeCode)
         await acquireTaskLifecycleGateUnconditionally(taskID: task.id)
+        // Read under the lifecycle gate, which `didOpen` also takes, so the
+        // socket cannot open between this read and the transition below.
+        let stateBeforeDisconnect = await task.state
         let transition = await task.applyLifecycleEvent(
             .manualDisconnect(closeCode: closeCode, error: disconnectError)
         )
         await executeLifecycleEffectsAfterLockedApply(transition, for: task)
 
-        if await runtimeRegistry.urlTask(for: task.id) == nil,
-            await task.awaitingCloseHandshake
+        // Only an open socket has a close handshake. While the opening
+        // handshake is in flight, Foundation answers `cancel(with:reason:)`
+        // with a cancelled completion and never calls `didCloseWith`, so
+        // waiting would end only at the close deadline and report this
+        // caller-initiated close as `.handshakeTimeout`.
+        let openingHandshakePending =
+            stateBeforeDisconnect == .connecting || stateBeforeDisconnect == .reconnecting
+        let hasTransport = await runtimeRegistry.urlTask(for: task.id) != nil
+        if await task.awaitingCloseHandshake,
+            openingHandshakePending || !hasTransport
         {
             await acquireTaskLifecycleGateUnconditionally(taskID: task.id)
             let closeTransition = await task.applyLifecycleEvent(
