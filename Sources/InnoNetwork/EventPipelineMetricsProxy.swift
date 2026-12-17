@@ -204,6 +204,15 @@ private actor EventPipelineMetricsAggregator {
     private var lastPartitionStateEmissionAt: [String: Date] = [:]
     private var lastConsumerStateEmissionAt: [String: Date] = [:]
     private var evictedConsumerKeys: [String: Date] = [:]
+    /// Cumulative drop counts last reported per partition and per consumer.
+    /// Reports carry cumulative counts, so these baselines outlive the
+    /// 60-second activity window: forgetting the baseline of a partition that
+    /// was quiet for a minute would count its earlier drops again on its next
+    /// report. Only nonzero counts are kept, and beyond `maxDropBaselines` the
+    /// least recently reported baseline is evicted.
+    private var partitionDropBaselines: [String: TimedValue<Int>] = [:]
+    private var consumerDropBaselines: [String: TimedValue<Int>] = [:]
+    private static let maxDropBaselines = 4_096
     private var latencyValues: [TimeInterval] = []
     private var lowLatencyEmissionCounter: UInt64 = 0
     private var totalDroppedEventCount = 0
@@ -240,6 +249,15 @@ private actor EventPipelineMetricsAggregator {
         consumerStates = consumerStates.filter {
             now.timeIntervalSince($0.value.recordedAt) <= activeWindow
         }
+        // Emission throttling only looks one second back, so older timestamps
+        // carry no information; dropping them keeps one-off partitions from
+        // accumulating here for the life of the hub.
+        lastPartitionStateEmissionAt = lastPartitionStateEmissionAt.filter {
+            now.timeIntervalSince($0.value) <= activeWindow
+        }
+        lastConsumerStateEmissionAt = lastConsumerStateEmissionAt.filter {
+            now.timeIntervalSince($0.value) <= activeWindow
+        }
 
         let maxPartitionDepth = partitionStates.values.map(\.value.queueDepth).max() ?? 0
         let maxConsumerDepth = consumerStates.values.map(\.value.queueDepth).max() ?? 0
@@ -269,6 +287,7 @@ private actor EventPipelineMetricsAggregator {
         evictedConsumerKeys.removeValue(forKey: key)
         let emittedMetrics = ingestConsumerState(state, now: now, forceEmit: true)
         consumerStates.removeValue(forKey: key)
+        consumerDropBaselines.removeValue(forKey: key)
         lastConsumerStateEmissionAt.removeValue(forKey: key)
         evictedConsumerKeys[key] = now
         return emittedMetrics
@@ -278,10 +297,14 @@ private actor EventPipelineMetricsAggregator {
         _ state: EventPipelinePartitionStateMetric,
         now: Date
     ) -> [EventPipelineMetric] {
-        let previousDropped = partitionStates[state.partitionID]?.value.droppedEventCount ?? 0
         partitionStates[state.partitionID] = TimedValue(value: state, recordedAt: now)
 
-        let droppedDelta = max(0, state.droppedEventCount - previousDropped)
+        let droppedDelta = Self.takeDroppedDelta(
+            reported: state.droppedEventCount,
+            key: state.partitionID,
+            baselines: &partitionDropBaselines,
+            now: now
+        )
         if droppedDelta > 0 {
             totalDroppedEventCount += droppedDelta
             overflowEventCount += droppedDelta
@@ -306,10 +329,14 @@ private actor EventPipelineMetricsAggregator {
         guard forceEmit || evictedConsumerKeys[key] == nil else {
             return []
         }
-        let previousDropped = consumerStates[key]?.value.droppedEventCount ?? 0
         consumerStates[key] = TimedValue(value: state, recordedAt: now)
 
-        let droppedDelta = max(0, state.droppedEventCount - previousDropped)
+        let droppedDelta = Self.takeDroppedDelta(
+            reported: state.droppedEventCount,
+            key: key,
+            baselines: &consumerDropBaselines,
+            now: now
+        )
         if droppedDelta > 0 {
             totalDroppedEventCount += droppedDelta
             overflowEventCount += droppedDelta
@@ -353,6 +380,32 @@ private actor EventPipelineMetricsAggregator {
         evictedConsumerKeys = evictedConsumerKeys.filter {
             now.timeIntervalSince($0.value) <= activeWindow
         }
+    }
+
+    /// Returns how many drops `reported` adds to the cumulative count last
+    /// recorded for `key`, and records `reported` as the new baseline.
+    private static func takeDroppedDelta(
+        reported: Int,
+        key: String,
+        baselines: inout [String: TimedValue<Int>],
+        now: Date
+    ) -> Int {
+        let baseline = baselines[key]?.value ?? 0
+        // Counts only grow while a partition or consumer lives. A count below
+        // the baseline comes from a new one that reuses the identifier, so all
+        // of it is new.
+        let delta = reported >= baseline ? reported - baseline : max(0, reported)
+        guard reported > 0 else {
+            baselines.removeValue(forKey: key)
+            return delta
+        }
+        baselines[key] = TimedValue(value: reported, recordedAt: now)
+        if baselines.count > maxDropBaselines,
+            let oldest = baselines.min(by: { $0.value.recordedAt < $1.value.recordedAt })?.key
+        {
+            baselines.removeValue(forKey: oldest)
+        }
+        return delta
     }
 
     private func percentile(_ percentile: Double, values: [TimeInterval]) -> TimeInterval? {

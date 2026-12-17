@@ -17,7 +17,10 @@ public enum ResponseCachePolicy: Sendable, Equatable {
     /// Serve fresh entries directly. Within the `staleWindow` past `maxAge`,
     /// return the cached entry immediately and revalidate in the background.
     /// Entries flagged as `requiresRevalidation` skip the fast path and force
-    /// revalidation on every request even within `maxAge`.
+    /// revalidation on every request even within `maxAge`. A response stored
+    /// with `Cache-Control: must-revalidate` is never served from the stale
+    /// window: past `maxAge` it is revalidated before use (RFC 9111
+    /// §5.2.2.2), as with ``ResponseCachePolicy/rfc9111Compliant(wrapping:)``.
     case staleWhileRevalidate(maxAge: Duration, staleWindow: Duration)
     /// RFC 9111 directive-aware adapter that wraps another policy. The
     /// adapter inspects cache freshness directives on the cached response
@@ -40,10 +43,11 @@ public enum ResponseCachePolicy: Sendable, Equatable {
     ///   exists, the adapter applies the RFC 9111 §4.2.2 heuristic
     ///   freshness calculation (10% of apparent age, capped at 24 hours).
     ///
-    /// Wrapping is the only way to opt into directive enforcement; the
-    /// other cases remain RFC-agnostic by design so the default
-    /// `Cache-Control: max-age=...` behaviour stays predictable across
-    /// origins that emit conflicting directives.
+    /// Wrapping is the only way to opt into freshness directives. The other
+    /// cases honour only `no-cache` and `must-revalidate`, which forbid
+    /// serving without validation, and otherwise remain RFC-agnostic by
+    /// design so the caller's `maxAge` stays predictable across origins that
+    /// emit conflicting `Cache-Control: max-age=...` directives.
     ///
     /// Nesting (`.rfc9111Compliant(wrapping: .rfc9111Compliant(...))`) is
     /// behaviourally idempotent — each layer reads the same directives
@@ -665,7 +669,13 @@ package extension ResponseCachePolicy {
             if isFresh {
                 return .returnCached(cached)
             }
-            if age <= maxAge.timeInterval + staleWindow.timeInterval {
+            // `must-revalidate` forbids serving a stale response before it is
+            // validated (RFC 9111 §5.2.2.2). Authenticated responses are also
+            // stored on the strength of this directive, so serving them stale
+            // would break the condition that allowed storing them.
+            if age <= maxAge.timeInterval + staleWindow.timeInterval,
+                !RFC9111CacheControlDirectives(headers: cached.headers).mustRevalidate
+            {
                 return .returnStaleAndRevalidate(cached)
             }
             return .revalidate(cached)

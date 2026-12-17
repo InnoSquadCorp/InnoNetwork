@@ -442,6 +442,21 @@ ended on a status.
   which a suspension of the app delayed its checks, and its first check after
   a suspension longer than the timeout cancels nothing. Up to half the timeout
   of a suspension can still count.
+- **Restoration failures reach observers without a background relaunch.** A
+  background-mode manager holds the failure of a download that the system no
+  longer reports until `urlSessionDidFinishEvents`, so that a completion still
+  queued in Foundation can win. That report comes only after the system
+  relaunched the app for session events; after a launch by the user, 6.x
+  marked the task `.failed` but never delivered the failure to
+  `events(for:)` or the failure handler. 7.0 publishes it 10 seconds after
+  restoration when the report has not arrived, and a completion arriving
+  later no longer wins over it.
+- **`shutdown()` returns the background-session completion handler.** A
+  handler passed to `handleBackgroundSessionCompletion(_:completion:)` that no
+  finished-events report claimed is called on the main thread when
+  `shutdown()` completes, and one passed after shutdown is called at once.
+  `UploadManager.shutdown()` and `handleBackgroundEvents(completion:)` behave
+  the same way.
 
 ## WebSocket reconnect budget
 
@@ -861,6 +876,29 @@ setting that restores the old behavior, where one exists.
   `DownloadTransferPack(acceptableStatusCodes:)` is empty or contains a status
   outside `200...299`. *Affected:* configurations that widened the set, for
   example with `304`. *Keep 6.x:* not applicable; the set is new in 7.0.
+- [ ] **`must-revalidate` ends the stale window.** Under
+  `.staleWhileRevalidate`, a response stored with
+  `Cache-Control: must-revalidate` is revalidated before use once it is past
+  `maxAge`, as `.rfc9111Compliant(wrapping:)` already did, instead of being
+  returned at once while a background revalidation runs. The default storage
+  rules keep an `Authorization` response when the origin sends this
+  directive, so such responses are the ones most affected. *Affected:* apps
+  whose origins send `must-revalidate` and that relied on the stale window
+  for them. *Keep 6.x:* not configurable; the origin's directive forbids
+  serving the response stale.
+- [ ] **Disconnecting during a WebSocket handshake ends at once.**
+  `disconnect(_:closeCode:)` on a task whose opening handshake is in flight,
+  or that waits to reconnect, ends it immediately with `.manual(closeCode)`.
+  6.x waited for the close-handshake timeout, 3 seconds by default, and
+  reported `.handshakeTimeout`. *Affected:* code that treated
+  `.handshakeTimeout` after its own `disconnect` as the normal outcome.
+  *Keep 6.x:* not configurable.
+- [ ] **A custom multipart boundary can be quoted.** A boundary passed to
+  `MultipartFormData(boundary:)` that contains `(`, `)`, `,`, `/`, `:`, `=`
+  or `?` is written as `boundary="…"` in the `Content-Type` header; the body
+  delimiters are unchanged. *Affected:* servers or tests that compare the
+  header text exactly. *Keep 6.x:* choose a boundary without those
+  characters.
 
 ## A complete 7.0 call site
 
