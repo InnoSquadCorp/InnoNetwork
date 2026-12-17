@@ -271,7 +271,8 @@ struct RequestLifecycleRegressionTests {
                         requestBuilder: RequestBuilder(),
                         runtime: runtime,
                         retryIndex: retryIndex,
-                        requestID: requestID
+                        requestID: requestID,
+                        responseCacheEpoch: runtime.cacheMutations.currentEpoch
                     )
                 }
                 return false

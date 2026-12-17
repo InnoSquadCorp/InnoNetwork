@@ -390,7 +390,7 @@ extension RequestExecutor {
         runtime: RequestExecutionRuntime,
         requestID: UUID
     ) async throws -> TimedNetworkResponse {
-        let revalidationContext = NetworkRequestContext(
+        var revalidationContext = NetworkRequestContext(
             requestID: requestID,
             retryIndex: context.retryIndex,
             metricsReporter: context.metricsReporter,
@@ -401,6 +401,9 @@ extension RequestExecutor {
             allowsAutomaticRedirects: context.allowsAutomaticRedirects,
             allowsURLCacheStorage: context.allowsURLCacheStorage
         )
+        // The revalidation belongs to the request that served the stale
+        // response, so it takes write tokens for that request's epoch.
+        revalidationContext.responseCacheEpoch = context.responseCacheEpoch
         return try await performSignedTransport(
             request: request,
             bodySource: bodySource,
@@ -787,10 +790,23 @@ extension RequestExecutor {
 
     func cacheWriteToken(
         cacheKey: ResponseCacheKey?,
+        context: NetworkRequestContext,
         runtime: RequestExecutionRuntime
     ) async -> ResponseCacheMutationCoordinator.WriteToken? {
         guard let targetURI = cacheKey?.url else { return nil }
-        return await runtime.cacheMutations.writeToken(for: targetURI)
+        return await runtime.cacheMutations.writeToken(
+            for: targetURI,
+            startedIn: responseCacheEpoch(of: context, runtime: runtime)
+        )
+    }
+
+    /// The epoch that the request of `context` started in, or the current
+    /// one for a context built outside a client's request pipeline.
+    func responseCacheEpoch(
+        of context: NetworkRequestContext,
+        runtime: RequestExecutionRuntime
+    ) -> ResponseCacheMutationCoordinator.Epoch {
+        context.responseCacheEpoch ?? runtime.cacheMutations.currentEpoch
     }
 
     /// Drops the stored response that a `304` could not be reconciled with,

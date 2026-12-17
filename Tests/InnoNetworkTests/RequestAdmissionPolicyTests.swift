@@ -39,7 +39,8 @@ struct RequestAdmissionPolicyTests {
                     requestBuilder: RequestBuilder(),
                     runtime: runtime,
                     retryIndex: 0,
-                    requestID: UUID()
+                    requestID: UUID(),
+                    responseCacheEpoch: runtime.cacheMutations.currentEpoch
                 )
             }
         }

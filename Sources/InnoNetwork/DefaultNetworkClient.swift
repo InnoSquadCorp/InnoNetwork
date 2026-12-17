@@ -656,6 +656,11 @@ public final class DefaultNetworkClient: NetworkClient, UploadNetworkClient, Sen
         executable: D,
         tag: CancellationTag? = nil
     ) async throws -> D.APIResponse {
+        // The request starts here. The epoch, read before the first
+        // suspension, orders it against a `removeAll()` of the response
+        // cache: a removal that comes while the request is still being
+        // prepared, waits for a refresh or retries keeps its response out.
+        let responseCacheEpoch = executionRuntime.cacheMutations.currentEpoch
         let configuration: NetworkConfiguration
         if let maximum = (executable as? any EncodedExecutableMetadata)?.maximumResponseBytes {
             var builder = NetworkConfiguration.AdvancedBuilder(preset: self.configuration)
@@ -688,7 +693,8 @@ public final class DefaultNetworkClient: NetworkClient, UploadNetworkClient, Sen
                     requestBuilder: requestBuilder,
                     runtime: executionRuntime,
                     retryIndex: retryIndex,
-                    requestID: requestID
+                    requestID: requestID,
+                    responseCacheEpoch: responseCacheEpoch
                 )
             }
         }

@@ -98,13 +98,22 @@ package struct RequestExecutor {
         self.eventHub = eventHub
     }
 
+    /// Runs one attempt of a request.
+    ///
+    /// - Parameter responseCacheEpoch: The epoch that the request read from
+    ///   `runtime.cacheMutations` when it started, before its first
+    ///   suspension. Every attempt of one request passes the same epoch, so
+    ///   a hold on every target that was granted after the request started
+    ///   keeps its response out of the cache, even when the hold came while
+    ///   the request was still being prepared.
     package func execute<D: SingleRequestExecutable>(
         _ executable: D,
         configuration: NetworkConfiguration,
         requestBuilder: RequestBuilder,
         runtime: RequestExecutionRuntime,
         retryIndex: Int,
-        requestID: UUID
+        requestID: UUID,
+        responseCacheEpoch: ResponseCacheMutationCoordinator.Epoch
     ) async throws -> D.APIResponse {
         try Task.checkCancellation()
 
@@ -119,6 +128,7 @@ package struct RequestExecutor {
                 runtime: runtime,
                 retryIndex: retryIndex,
                 requestID: requestID,
+                responseCacheEpoch: responseCacheEpoch,
                 authenticatingRequest: &retryRequest
             )
             preparedForRecovery = prepared
@@ -237,6 +247,7 @@ package struct RequestExecutor {
         runtime: RequestExecutionRuntime,
         retryIndex: Int,
         requestID: UUID,
+        responseCacheEpoch: ResponseCacheMutationCoordinator.Epoch,
         authenticatingRequest: inout URLRequest?
     ) async throws -> PreparedExecutionRequest {
         NetworkOperationDeadlineContext.mark(.requestPreparation)
@@ -330,7 +341,7 @@ package struct RequestExecutor {
 
             executable.logger.log(request: request)
 
-            let context = NetworkRequestContext(
+            var context = NetworkRequestContext(
                 requestID: requestID,
                 retryIndex: retryIndex,
                 metricsReporter: configuration.metricsReporter,
@@ -341,6 +352,10 @@ package struct RequestExecutor {
                 allowsAutomaticRedirects: true,
                 allowsURLCacheStorage: true
             )
+            // Read before any of the waits above, not here: a hold on every
+            // target granted during them must still retire this request's
+            // write tokens.
+            context.responseCacheEpoch = responseCacheEpoch
 
             return PreparedExecutionRequest(
                 request: request,

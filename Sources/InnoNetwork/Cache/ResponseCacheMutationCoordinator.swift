@@ -15,7 +15,23 @@ import os
 /// removes every entry on the app's behalf finds that coordinator there and
 /// holds all targets while it does, so that a response requested before is
 /// not stored after.
+///
+/// A request takes its write token only once it is prepared, and a request
+/// that was still in its interceptors or waiting for its session token when
+/// every target was held would take a current token after the hold. So a
+/// request also reads ``currentEpoch`` when it starts, and passes it to
+/// ``writeToken(for:startedIn:)`` each time it takes a token.
 package actor ResponseCacheMutationCoordinator {
+    /// The holds on every target that had been granted when a request
+    /// started.
+    ///
+    /// A request reads it with ``currentEpoch`` before its first suspension,
+    /// so it orders the request's start against every hold, including one
+    /// granted while the request waits to reach the cache.
+    package struct Epoch: Sendable, Equatable {
+        fileprivate let grantedHolds: UInt64
+    }
+
     package final class WriteToken: Sendable {
         let targetURI: String
         let generation: UUID
@@ -50,6 +66,9 @@ package actor ResponseCacheMutationCoordinator {
     /// Callers of ``acquire(targetURI:)`` kept out while every target is
     /// held or about to be.
     private var heldOutWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Holds on every target granted so far. Only this actor changes it; the
+    /// lock lets a request read it without waiting for the actor.
+    private nonisolated let grantedHolds = OSAllocatedUnfairLock<UInt64>(initialState: 0)
     /// The registry entry that hands out this coordinator, if any; it is
     /// removed when the coordinator is released.
     private let registration: ResponseCacheMutationRegistry.Registration?
@@ -69,7 +88,24 @@ package actor ResponseCacheMutationCoordinator {
         }
     }
 
-    package func writeToken(for targetURI: String) -> WriteToken {
+    /// The epoch that a request starting now records, and passes to
+    /// ``writeToken(for:startedIn:)``.
+    package nonisolated var currentEpoch: Epoch {
+        Epoch(grantedHolds: grantedHolds.withLock { $0 })
+    }
+
+    /// Returns the token that a request to `targetURI`, which read `epoch`
+    /// when it started, stores its response with.
+    ///
+    /// Requests to one target in one generation share a token. A request
+    /// that started before the latest hold on every target gets a token of
+    /// its own that is never current: it stores no response, recovers no
+    /// stale one, and shares no transport, because the generation that its
+    /// token adds to a coalescing key is nobody else's.
+    package func writeToken(for targetURI: String, startedIn epoch: Epoch) -> WriteToken {
+        guard epoch == currentEpoch else {
+            return WriteToken(targetURI: targetURI, owner: self)
+        }
         if let token = generations[targetURI]?.token { return token }
         let token = WriteToken(targetURI: targetURI, owner: self)
         generations[targetURI] = Generation(token: token, id: token.generation)
@@ -110,8 +146,10 @@ package actor ResponseCacheMutationCoordinator {
     /// ``releaseAllTargets()``: no ``acquire(targetURI:)`` returns in
     /// between.
     ///
-    /// Every write token issued before this returns stops being current, so
-    /// a client does not store a response it requested before, and a store
+    /// Every write token issued before this returns stops being current, and
+    /// so does every token that a request which started before this returns
+    /// takes later, so a client does not store a response it requested
+    /// before, even one whose request was still being prepared. A store
     /// already under a lease finishes first. A cache that removes all of its
     /// entries holds every target while it does.
     package func acquireAllTargets() async {
@@ -124,8 +162,11 @@ package actor ResponseCacheMutationCoordinator {
                 allTargetsWaiters.append(continuation)
             }
         }
-        // No tombstones are necessary: old live tokens fail the identity
-        // check, as after ``advanceGeneration(for:)``.
+        // One actor step retires the tokens issued so far and every token a
+        // request that started before it asks for later. No tombstones are
+        // necessary: old live tokens fail the identity check, as after
+        // ``advanceGeneration(for:)``.
+        grantedHolds.withLock { $0 += 1 }
         generations.removeAll()
     }
 
