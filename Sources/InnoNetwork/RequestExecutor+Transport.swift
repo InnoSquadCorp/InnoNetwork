@@ -140,19 +140,20 @@ extension RequestExecutor {
                                         request: identityRequest,
                                         keyedCookieStoreFingerprint: key.cookieStoreFingerprint
                                     )
+                            },
+                            operation: {
+                                try await self.transportAndRecordCircuit(
+                                    request: request,
+                                    identityRequest: identityRequest,
+                                    bodySource: bodySource,
+                                    configuration: configuration,
+                                    context: context,
+                                    runtime: runtime,
+                                    policy: configuration.circuitBreakerPolicy,
+                                    circuitProbe: circuitProbe
+                                )
                             }
-                        ) {
-                            try await self.transportAndRecordCircuit(
-                                request: request,
-                                identityRequest: identityRequest,
-                                bodySource: bodySource,
-                                configuration: configuration,
-                                context: context,
-                                runtime: runtime,
-                                policy: configuration.circuitBreakerPolicy,
-                                circuitProbe: circuitProbe
-                            )
-                        }
+                        )
                     } catch is RequestCoalescer.UnshareableResult {
                         // The shared response answered another caller's
                         // cookies; this caller's own request goes out below.
