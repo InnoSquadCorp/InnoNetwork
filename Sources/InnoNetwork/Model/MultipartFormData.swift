@@ -379,6 +379,7 @@ public struct MultipartFormData: Sendable {
                 // detected even when it straddles two consecutive chunks.
                 var tail = Data()
                 let overlap = collisionMarker.count - 1
+                var streamedByteCount: Int64 = 0
                 while true {
                     let chunk = try source.read(upToCount: chunkSize) ?? Data()
                     if chunk.isEmpty { break }
@@ -388,11 +389,21 @@ public struct MultipartFormData: Sendable {
                         throw Self.boundaryCollisionError(boundary: boundary, partName: part.name)
                     }
                     try handle.write(contentsOf: chunk)
+                    streamedByteCount += Int64(chunk.count)
                     if window.count > overlap {
                         tail = window.suffix(overlap)
                     } else {
                         tail = window
                     }
+                }
+                // The header was written from the file's size before it was
+                // read. A file that changed in between would leave a part
+                // whose announced length is not its length.
+                if let contentLength, streamedByteCount != contentLength {
+                    throw NetworkError.configuration(
+                        reason: .invalidRequest(
+                            "MultipartFormData file part at \(url.lastPathComponent) changed while it was encoded: its Content-Length announces \(contentLength) bytes but \(streamedByteCount) were read."
+                        ))
                 }
             }
             try handle.write(contentsOf: crlf)

@@ -33,6 +33,10 @@ struct JSONValueEncoder: Encoder {
     var box: JSONEncodingBox
     var codingPath: [any CodingKey] = []
     var userInfo: [CodingUserInfoKey: Any] { [:] }
+    /// Set while ``AnyEncodable`` forwards its wrapped value through its
+    /// single-value container: the wrapper adds no JSON level, so the value
+    /// it forwards uses the wrapper's frame instead of a second one.
+    private var forwardsErasedValue = false
 
     init(context: JSONCodingContext, box: JSONEncodingBox? = nil, codingPath: [any CodingKey] = []) {
         self.context = context
@@ -46,9 +50,19 @@ struct JSONValueEncoder: Encoder {
             try raw(value.data)
         } else if value is Data || value is Date || value is URL || value is Decimal {
             try scalar(value)
+        } else if value is AnyEncodable {
+            try context.frame { try value.encode(to: forwarding(true)) }
+        } else if forwardsErasedValue {
+            try value.encode(to: forwarding(false))
         } else {
             try context.frame { try value.encode(to: self) }
         }
+    }
+
+    private func forwarding(_ forwards: Bool) -> Self {
+        var encoder = self
+        encoder.forwardsErasedValue = forwards
+        return encoder
     }
 
     func scalar<T: Encodable>(_ value: T) throws {

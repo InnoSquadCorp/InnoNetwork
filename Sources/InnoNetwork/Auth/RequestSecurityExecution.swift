@@ -304,8 +304,16 @@ package struct CredentialRedaction: Sendable {
         guard let url = response.url,
             var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { throw RequestSecurityFailure.originMismatch.networkError }
-        parts.queryItems = parts.queryItems?.map {
-            queryItems.contains($0.name) ? URLQueryItem(name: $0.name, value: "<redacted>") : $0
+        // Rewrite the query in its encoded form, and only when it carries a
+        // credential: assigning decoded `queryItems` would re-encode every
+        // other item and report an earlier `%2B` as `+`.
+        let isCredential = { (item: URLQueryItem) in
+            queryItems.contains(item.name.removingPercentEncoding ?? item.name)
+        }
+        if let items = parts.percentEncodedQueryItems, items.contains(where: isCredential) {
+            parts.percentEncodedQueryItems = items.map {
+                isCredential($0) ? URLQueryItem(name: $0.name, value: "%3Credacted%3E") : $0
+            }
         }
         var fields: [String: String] = [:]
         for (key, value) in response.allHeaderFields {
