@@ -129,9 +129,11 @@ package struct RetryCoordinator {
         }
         var retryIndex = 0
         var totalRetries = 0
-        var snapshot = await networkMonitor?.currentSnapshot()
 
         while true {
+            // The path this attempt starts on. A connectivity failure of the
+            // attempt is judged against it and the path at the failure.
+            let snapshot = await networkMonitor?.currentSnapshot()
             do {
                 try Task.checkCancellation()
                 return try await operation(retryIndex, requestID)
@@ -149,7 +151,6 @@ package struct RetryCoordinator {
                 ) {
                     retryIndex = outcome.nextRetryIndex
                     totalRetries = outcome.nextTotalRetries
-                    snapshot = outcome.snapshot
                 } else {
                     let recovered = try await failure.recover()
                     // Only RequestExecutor constructs this package-scoped
@@ -179,7 +180,6 @@ package struct RetryCoordinator {
                 }
                 retryIndex = outcome.nextRetryIndex
                 totalRetries = outcome.nextTotalRetries
-                snapshot = outcome.snapshot
             } catch let error as NetworkError {
                 guard
                     let outcome = try await processRetryDecision(
@@ -198,7 +198,6 @@ package struct RetryCoordinator {
                 }
                 retryIndex = outcome.nextRetryIndex
                 totalRetries = outcome.nextTotalRetries
-                snapshot = outcome.snapshot
             } catch {
                 // Cancellation events for *all* three catch arms are
                 // published once at the `execute(...)` chokepoint. Here we
@@ -235,7 +234,6 @@ package struct RetryCoordinator {
                 }
                 retryIndex = outcome.nextRetryIndex
                 totalRetries = outcome.nextTotalRetries
-                snapshot = outcome.snapshot
             }
         }
     }
@@ -243,7 +241,6 @@ package struct RetryCoordinator {
     private struct RetryStepOutcome {
         var nextRetryIndex: Int
         var nextTotalRetries: Int
-        var snapshot: NetworkSnapshot?
     }
 
     private func processRetryDecision(
@@ -341,23 +338,17 @@ package struct RetryCoordinator {
         )
 
         var nextRetryIndex = retryIndex + 1
-        var nextSnapshot = snapshot
         // Only a connectivity failure can be cured by a path change. Waiting
         // after a server error or a timeout on a working network would stall
         // every retry for the full `networkChangeTimeout`.
         if policy.waitsForNetworkChanges, error.isConnectivityFailure, let monitor = networkMonitor {
             NetworkOperationDeadlineContext.mark(.connectivityWait)
-            let newSnapshot = await monitor.waitForChange(
-                from: nextSnapshot,
+            let wait = await monitor.waitForConnectivityRecovery(
+                afterFailureOf: snapshot,
                 timeout: policy.networkChangeTimeout
             )
-            if policy.shouldResetAttempts(afterNetworkChangeFrom: nextSnapshot, to: newSnapshot) {
+            if policy.shouldResetAttempts(afterNetworkChangeFrom: wait.baseline, to: wait.changed) {
                 nextRetryIndex = 0
-            }
-            if let newSnapshot {
-                nextSnapshot = newSnapshot
-            } else {
-                nextSnapshot = await monitor.currentSnapshot() ?? nextSnapshot
             }
         }
 
@@ -368,8 +359,7 @@ package struct RetryCoordinator {
 
         return RetryStepOutcome(
             nextRetryIndex: nextRetryIndex,
-            nextTotalRetries: totalRetries + 1,
-            snapshot: nextSnapshot
+            nextTotalRetries: totalRetries + 1
         )
     }
 

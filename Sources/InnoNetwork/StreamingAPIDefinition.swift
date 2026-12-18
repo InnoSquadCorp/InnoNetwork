@@ -34,7 +34,8 @@ public enum StreamingResumePolicy: Sendable, Equatable {
 
     /// EventSource-style reconnect behavior. In addition to transport failures,
     /// a clean EOF reconnects while attempts remain. `retry:` control fields may
-    /// replace `retryDelay` for subsequent attempts.
+    /// replace `retryDelay` for subsequent attempts, up to 60 seconds or up to
+    /// `retryDelay` when that is longer.
     case serverSentEvents(
         maxAttempts: Int,
         retryDelay: TimeInterval = 1.0,
@@ -71,6 +72,19 @@ public enum StreamingResumePolicy: Sendable, Equatable {
         case .serverSentEvents(_, let delay, _): return max(0, delay)
         case .cursor(_, _, let delay): return max(0, delay)
         }
+    }
+
+    /// The longest server reconnect hint that is honoured as sent, unless
+    /// the endpoint's own `retryDelay` is longer.
+    static let maximumServerRetryDelay: TimeInterval = 60
+
+    /// The wait before a reconnect. A server hint, such as an SSE `retry:`
+    /// field, replaces `retryDelay`, but a stream that a server asks to wait
+    /// for hours would look hung, so the hint is shortened to
+    /// ``maximumServerRetryDelay`` or to `retryDelay`, whichever is longer.
+    func reconnectDelay(serverHint: TimeInterval?) -> TimeInterval {
+        guard let serverHint else { return retryDelay }
+        return min(serverHint, max(Self.maximumServerRetryDelay, retryDelay))
     }
 
     package var headerName: String? {

@@ -168,6 +168,41 @@ public protocol NetworkMonitoring: Sendable {
     func snapshots() async -> AsyncStream<NetworkSnapshot>
 }
 
+/// What a retry learned while waiting for the path to change after a
+/// connectivity failure.
+struct ConnectivityRecoveryWait: Sendable {
+    /// The path the failure is judged against.
+    let baseline: NetworkSnapshot?
+    /// The changed path, or `nil` when none came before the timeout.
+    let changed: NetworkSnapshot?
+}
+
+extension NetworkMonitoring {
+    /// Waits until the path may have cured a connectivity failure of a
+    /// request that started on `requestSnapshot`.
+    ///
+    /// The failure is judged against the path as it is when the request
+    /// failed, not as it was when the request started. A path that went down
+    /// during the request is the one to wait out: waiting for a change from
+    /// the earlier snapshot would return at once and spend a retry on the
+    /// same outage. A path that already moved to another working one during
+    /// the request needs no wait.
+    func waitForConnectivityRecovery(
+        afterFailureOf requestSnapshot: NetworkSnapshot?,
+        timeout: TimeInterval?
+    ) async -> ConnectivityRecoveryWait {
+        let failureSnapshot = await currentSnapshot()
+        if let failureSnapshot, let requestSnapshot,
+            failureSnapshot.status == .satisfied, failureSnapshot != requestSnapshot
+        {
+            return ConnectivityRecoveryWait(baseline: requestSnapshot, changed: failureSnapshot)
+        }
+        let baseline = failureSnapshot ?? requestSnapshot
+        let changed = await waitForChange(from: baseline, timeout: timeout)
+        return ConnectivityRecoveryWait(baseline: baseline, changed: changed)
+    }
+}
+
 extension NetworkMonitoring {
     public func snapshots() async -> AsyncStream<NetworkSnapshot> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in

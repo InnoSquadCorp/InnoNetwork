@@ -250,6 +250,64 @@ struct StreamingTimeoutPolicyTests {
         watchdog.finish()
     }
 
+    @Test("The idle timeout pauses while the stream waits for its consumer")
+    func consumerWaitPausesIdleDeadline() async throws {
+        let clock = TestClock()
+        let cancellationSignal = AsyncStream<Void>.makeStream()
+        let cancellations = OSAllocatedUnfairLock(initialState: 0)
+        let watchdog = StreamingTimeoutWatchdog(
+            policy: StreamingTimeoutPolicy(idle: .seconds(5)),
+            logicalStart: .zero,
+            clock: clock,
+            cancelTransport: {
+                cancellations.withLock { $0 += 1 }
+                cancellationSignal.continuation.yield()
+            }
+        )
+
+        #expect(await clock.waitForEnqueuedCount(atLeast: 1))
+        watchdog.beginConsumerWait()
+        // A consumer that takes longer than the idle budget does not make
+        // the stream look idle: the sleeper wakes and waits again.
+        clock.advance(by: .seconds(6))
+        #expect(await clock.waitForEnqueuedCount(atLeast: 2))
+        #expect(cancellations.withLock { $0 } == 0)
+        #expect(watchdog.timeoutPhase == nil)
+
+        // The idle budget restarts when the consumer takes the event.
+        watchdog.endConsumerWait()
+        clock.advance(by: .seconds(4))
+        #expect(cancellations.withLock { $0 } == 0)
+        clock.advance(by: .seconds(1))
+        var cancellationIterator = cancellationSignal.stream.makeAsyncIterator()
+        _ = await cancellationIterator.next()
+
+        #expect(cancellations.withLock { $0 } == 1)
+        #expect(watchdog.timeoutPhase == .idle)
+        watchdog.finish()
+    }
+
+    @Test("A consumer wait does not pause the total budget")
+    func consumerWaitKeepsTotalDeadline() async throws {
+        let clock = TestClock()
+        let cancellationSignal = AsyncStream<Void>.makeStream()
+        let watchdog = StreamingTimeoutWatchdog(
+            policy: StreamingTimeoutPolicy(idle: .seconds(5), total: .seconds(3)),
+            logicalStart: .zero,
+            clock: clock,
+            cancelTransport: { cancellationSignal.continuation.yield() }
+        )
+
+        #expect(await clock.waitForEnqueuedCount(atLeast: 1))
+        watchdog.beginConsumerWait()
+        clock.advance(by: .seconds(3))
+        var cancellationIterator = cancellationSignal.stream.makeAsyncIterator()
+        _ = await cancellationIterator.next()
+
+        #expect(watchdog.timeoutPhase == .total)
+        watchdog.finish()
+    }
+
     @Test("Total budget is measured from the logical request start")
     func totalBudgetDoesNotResetAtAcceptance() async throws {
         let clock = TestClock()
