@@ -50,8 +50,11 @@ initial and redirected destination is trusted.
 
 A request's own headers override the defaults. A string body's implicit
 `text/plain` type is the exception: a default `Content-Type` stays in place
-unless the request names one. `FormData`, `URLSearchParams` and typed `Blob`
-bodies keep the type they carry.
+unless the request names one. The exception covers a string passed as
+`init.body`. A `Request` built beforehand with a string body already carries
+the `text/plain` type its constructor added, which cannot be told apart from
+one the caller named, so that type overrides the default. `FormData`,
+`URLSearchParams` and typed `Blob` bodies keep the type they carry.
 
 ## Typed endpoint
 
