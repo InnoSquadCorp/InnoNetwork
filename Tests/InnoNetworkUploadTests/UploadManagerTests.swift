@@ -639,6 +639,52 @@ struct UploadManagerTests {
         await manager.shutdown()
     }
 
+    @Test("A start cancelled before it begins frees its slot and reports the cancellation")
+    func startCancelledBeforeItBeginsFreesItsSlot() async throws {
+        let commitGate = UploadRestorationTestGate()
+        let resourcePolicy = UploadResourcePolicy(
+            maximumTrackedTasks: 1,
+            maximumBufferedDelegateEvents: 8,
+            maximumBufferedDelegateBytes: 1_024,
+            maximumPendingUnknownTasks: 1
+        )
+        let (manager, session, _) = makeUploadHarness(
+            configuration: .advanced(resourcePolicy: resourcePolicy),
+            startCommitHook: { _ in await commitGate.wait() }
+        )
+        let file = try makeTemporaryUploadFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        var mutableRequest = URLRequest(url: URL(string: "https://upload.example.test/files")!)
+        mutableRequest.httpMethod = "POST"
+        let request = mutableRequest
+
+        let start = Task { () -> UploadError? in
+            do throws(UploadError) {
+                _ = try await manager.upload(request, fromFile: file)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        // The task is listed before it begins, so `cancel(_:)` can end it
+        // first and record it as terminal.
+        await commitGate.waitUntilEntered()
+        let listed = try #require(await manager.allTasks().first)
+        await manager.cancel(listed)
+        await commitGate.open()
+        #expect(await start.value == .cancelled)
+        #expect(await manager.allTasks().isEmpty)
+
+        // The discarded start holds no slot, live or terminal, so exactly one
+        // new upload fits under the limit of one.
+        _ = try await manager.upload(request, fromFile: file)
+        await #expect(throws: UploadError.resourceLimitExceeded(limit: 1)) {
+            _ = try await manager.upload(request, fromFile: file)
+        }
+        #expect(session.taskCount == 2)
+        await manager.shutdown()
+    }
+
     @Test("Shutdown remains bounded when invalidation callback is missing")
     func shutdownTimesOutAndRemainsIdempotent() async {
         let (manager, session, _) = makeUploadHarness(
