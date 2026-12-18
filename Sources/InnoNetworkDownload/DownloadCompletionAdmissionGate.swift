@@ -364,6 +364,23 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
     }
 
+    /// Drops the record of one attempt whose completion the manager
+    /// discarded because no task owns it, such as a late completion of a task
+    /// the gate forgot. Admitting that completion recorded the attempt again.
+    ///
+    /// URLSession delivers one completion per attempt, so a closed attempt
+    /// that delivered has nothing left to refuse. Only that attempt goes: a
+    /// stage in progress, the task's journal, its other attempts and its
+    /// refusal of unknown attempts are kept.
+    package func retireDeliveredAttempt(taskID: String, taskIdentifier: Int) {
+        state.withLock { state in
+            let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
+            guard case .some(.closed) = state[phase: key] else { return }
+            state[phase: key] = nil
+            state.heldReservations.remove(key)
+        }
+    }
+
     /// Visible for tests: whether the gate keeps any admission state for
     /// `taskID`.
     package func tracksAdmission(taskID: String) -> Bool {

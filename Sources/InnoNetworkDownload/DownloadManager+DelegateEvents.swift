@@ -92,6 +92,15 @@ extension DownloadManager {
         }
         guard let task = mappedTask ?? describedTask else {
             await rejectCompletionPayload(payload)
+            // No task owns the attempt, as when the manager forgot its task
+            // before this late completion. The record that admitting the
+            // completion made goes with its file.
+            if let taskDescription, !taskDescription.isEmpty {
+                completionAdmissionGate.retireDeliveredAttempt(
+                    taskID: taskDescription,
+                    taskIdentifier: taskIdentifier
+                )
+            }
             return
         }
         // From here the attempt's runtime can be retired while its outcome
