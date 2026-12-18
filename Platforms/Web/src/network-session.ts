@@ -291,18 +291,64 @@ function cancelResponseBody(response: Response, reason: string): void {
 }
 
 /**
- * Copies the caller headers of a string-body `init` into a `Headers`, which can be read again.
+ * The `RequestInit` members that the `Request` constructor reads besides `headers`.
+ *
+ * The constructor reads each member through the prototype chain, as for any WebIDL dictionary, so
+ * an `init` may provide one through a getter that a spread does not copy.
+ */
+const REQUEST_INIT_MEMBERS = [
+  "body",
+  "cache",
+  "credentials",
+  "integrity",
+  "keepalive",
+  "method",
+  "mode",
+  "priority",
+  "redirect",
+  "referrer",
+  "referrerPolicy",
+  "signal",
+  "window",
+] as const satisfies readonly Exclude<keyof RequestInit, "headers">[];
+
+/**
+ * Copies a string-body `init` with its caller headers in a `Headers`, which can be read again.
  *
  * `init.headers` may be a one-shot iterable, such as a generator, that the `Request` constructor
  * exhausts; `hasImplicitStringBodyType` reads the same copy afterwards. Only a string body needs
  * that second read, so any other `init`, a `Request` passed as one included, reaches the
  * constructor as it is.
+ *
+ * The copy keeps every own member, a runtime-specific one included. A standard member that is not
+ * an own enumerable property is read from `init` itself, so a getter on its prototype runs on
+ * `init` as it would in the constructor.
  */
 function withRereadableStringBodyHeaders(init?: RequestInit): RequestInit | undefined {
   if (typeof init?.body !== "string" || init.headers === undefined) {
     return init;
   }
-  return { ...init, headers: new Headers(init.headers) };
+  const copy: RequestInit = { ...init };
+  for (const member of REQUEST_INIT_MEMBERS) {
+    copyInheritedMember(init, copy, member);
+  }
+  copy.headers = new Headers(init.headers);
+  return copy;
+}
+
+/** Copies `member` from `source` to `target` unless `target` already has it. */
+function copyInheritedMember<Member extends keyof RequestInit>(
+  source: RequestInit,
+  target: RequestInit,
+  member: Member,
+): void {
+  if (member in target) {
+    return;
+  }
+  const value = source[member];
+  if (value !== undefined) {
+    target[member] = value;
+  }
 }
 
 /**

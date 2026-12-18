@@ -138,6 +138,42 @@ describe("FetchNetworkSession", () => {
     expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
   });
 
+  it("keeps the members a string body's init provides through its prototype", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    // A `Request` reads its `init` through the prototype chain, so the getters of a class
+    // instance supply members too, and they run on the instance itself.
+    class CsvUpload {
+      readonly #body = "a,b";
+      readonly headers: HeadersInit = { "Content-Type": "text/csv" };
+
+      get method(): string {
+        return "POST";
+      }
+
+      get body(): string {
+        return this.#body;
+      }
+    }
+
+    await session.data("users", new CsvUpload());
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(await requests[0]?.text()).toBe("a,b");
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
   it("requires an explicit all-destinations policy for unscoped default headers", async () => {
     expect(
       () => new FetchNetworkSession({ defaultHeaders: { Authorization: "Bearer secret" } }),
