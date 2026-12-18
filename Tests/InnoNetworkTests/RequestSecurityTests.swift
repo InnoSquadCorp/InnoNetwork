@@ -399,7 +399,8 @@ struct RequestSecurityTests {
         let task = Task {
             try await RequestExecutor(session: session, eventHub: hub).execute(
                 APISingleRequestExecutable(base: endpoint), configuration: configuration,
-                requestBuilder: RequestBuilder(), runtime: runtime, retryIndex: 0, requestID: UUID())
+                requestBuilder: RequestBuilder(), runtime: runtime, retryIndex: 0, requestID: UUID(),
+                responseCacheEpoch: runtime.cacheMutations.currentEpoch)
         }
         #expect(await clock.waitForWaiters(count: 1))
         #expect(await provider.selections == 1)

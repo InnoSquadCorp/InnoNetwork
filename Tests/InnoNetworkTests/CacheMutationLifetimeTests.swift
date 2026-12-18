@@ -33,12 +33,12 @@ struct CacheMutationLifetimeTests {
     @Test("Tokens share a live generation and invalidation fences old writers")
     func generationIdentity() async {
         let coordinator = ResponseCacheMutationCoordinator()
-        let first = await coordinator.writeToken(for: "https://example.com/a")
-        let same = await coordinator.writeToken(for: "https://example.com/a")
+        let first = await coordinator.writeToken(for: "https://example.com/a", startedIn: coordinator.currentEpoch)
+        let same = await coordinator.writeToken(for: "https://example.com/a", startedIn: coordinator.currentEpoch)
         #expect(first === same)
         await coordinator.advanceGeneration(for: first.targetURI)
         #expect(await coordinator.isCurrent(first) == false)
-        let replacement = await coordinator.writeToken(for: first.targetURI)
+        let replacement = await coordinator.writeToken(for: first.targetURI, startedIn: coordinator.currentEpoch)
         #expect(first !== replacement)
         #expect(await coordinator.isCurrent(replacement))
         #expect(await coordinator.trackedTargetCount == 1)
@@ -48,7 +48,8 @@ struct CacheMutationLifetimeTests {
     func uniqueTargetsAreReleased() async {
         let coordinator = ResponseCacheMutationCoordinator()
         for index in 0..<1_000 {
-            let token = await coordinator.writeToken(for: "https://example.com/\(index)")
+            let token = await coordinator.writeToken(
+                for: "https://example.com/\(index)", startedIn: coordinator.currentEpoch)
             #expect(await coordinator.isCurrent(token))
             await coordinator.advanceGeneration(for: "https://example.com/put-\(index)")
         }
@@ -58,7 +59,7 @@ struct CacheMutationLifetimeTests {
     @Test("Holding every target waits for a leased target, retires older tokens and keeps later leases out")
     func holdingAllTargets() async {
         let coordinator = ResponseCacheMutationCoordinator()
-        let token = await coordinator.writeToken(for: "https://example.com/a")
+        let token = await coordinator.writeToken(for: "https://example.com/a", startedIn: coordinator.currentEpoch)
         await coordinator.acquire(targetURI: token.targetURI)
 
         let hold = Task { await coordinator.acquireAllTargets() }
@@ -75,9 +76,75 @@ struct CacheMutationLifetimeTests {
 
         await coordinator.releaseAllTargets()
         await laterLease.value
-        let replacement = await coordinator.writeToken(for: token.targetURI)
+        let replacement = await coordinator.writeToken(for: token.targetURI, startedIn: coordinator.currentEpoch)
         #expect(await coordinator.isCurrent(replacement))
         await coordinator.release(targetURI: "https://example.com/b")
+    }
+
+    @Test("A request that started before a hold on every target never takes a current token afterwards")
+    func requestStartedBeforeHoldTakesNoCurrentToken() async {
+        let coordinator = ResponseCacheMutationCoordinator()
+        let targetURI = "https://example.com/a"
+        let leased = await coordinator.writeToken(for: targetURI, startedIn: coordinator.currentEpoch)
+        await coordinator.acquire(targetURI: targetURI)
+
+        let startedBefore = coordinator.currentEpoch
+        let hold = Task { await coordinator.acquireAllTargets() }
+        while await coordinator.allTargetsWaiterCount == 0 { await Task.yield() }
+        // The epoch moves when the hold is granted, so a request that starts
+        // while the hold waits for a leased target starts before it too.
+        let startedWhileWaiting = coordinator.currentEpoch
+        #expect(startedWhileWaiting == startedBefore)
+        await coordinator.release(targetURI: targetURI)
+        await hold.value
+        await coordinator.releaseAllTargets()
+        let startedAfter = coordinator.currentEpoch
+        #expect(startedAfter != startedBefore)
+
+        // Taken after the hold ended, as by a request that was still being
+        // prepared, such a token is never current and shares its generation,
+        // which a coalescing key carries, with no other request.
+        let late = await coordinator.writeToken(for: targetURI, startedIn: startedBefore)
+        let lateWhileWaiting = await coordinator.writeToken(for: targetURI, startedIn: startedWhileWaiting)
+        #expect(await coordinator.isCurrent(late) == false)
+        #expect(await coordinator.isCurrent(lateWhileWaiting) == false)
+        #expect(late.generation != lateWhileWaiting.generation)
+
+        let current = await coordinator.writeToken(for: targetURI, startedIn: startedAfter)
+        #expect(await coordinator.isCurrent(current))
+        #expect(current.generation != late.generation)
+        #expect(await coordinator.isCurrent(leased) == false)
+        #expect(await coordinator.trackedTargetCount == 1)
+    }
+
+    @Test("A request that starts once a hold on every target is granted takes a current token")
+    func requestStartedAfterGrantTakesCurrentToken() async {
+        let coordinator = ResponseCacheMutationCoordinator()
+        let targetURI = "https://example.com/a"
+        await coordinator.acquire(targetURI: targetURI)
+        let startedBefore = coordinator.currentEpoch
+        let hold = Task { await coordinator.acquireAllTargets() }
+        while await coordinator.allTargetsWaiterCount == 0 { await Task.yield() }
+
+        // Releasing the lease grants the hold. A request that starts in the
+        // same actor step, before the holder resumes, starts after the grant.
+        let startedAfterGrant = await Self.releaseLeaseAndStartRequest(on: coordinator, targetURI: targetURI)
+        await hold.value
+        #expect(startedAfterGrant != startedBefore)
+        let token = await coordinator.writeToken(for: "https://example.com/b", startedIn: startedAfterGrant)
+        #expect(await coordinator.isCurrent(token))
+        await coordinator.releaseAllTargets()
+        #expect(await coordinator.isCurrent(token))
+    }
+
+    /// Releases the lease on `targetURI` and returns the epoch that a request
+    /// starting in the same actor step reads.
+    private static func releaseLeaseAndStartRequest(
+        on coordinator: isolated ResponseCacheMutationCoordinator,
+        targetURI: String
+    ) -> ResponseCacheMutationCoordinator.Epoch {
+        coordinator.release(targetURI: targetURI)
+        return coordinator.currentEpoch
     }
 
     @Test("A second hold on every target goes before a lease that waited behind the first")
@@ -103,10 +170,10 @@ struct CacheMutationLifetimeTests {
     func oldTokenCleanupPreservesNewGeneration() async {
         let coordinator = ResponseCacheMutationCoordinator()
         var old: ResponseCacheMutationCoordinator.WriteToken? = await coordinator.writeToken(
-            for: "https://example.com/a")
+            for: "https://example.com/a", startedIn: coordinator.currentEpoch)
         let released = WeakReference(old)
         await coordinator.advanceGeneration(for: "https://example.com/a")
-        let current = await coordinator.writeToken(for: "https://example.com/a")
+        let current = await coordinator.writeToken(for: "https://example.com/a", startedIn: coordinator.currentEpoch)
         old = nil
         #expect(released.value == nil)
         #expect(await coordinator.trackedTargetCount == 1)

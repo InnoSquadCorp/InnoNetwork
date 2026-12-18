@@ -83,8 +83,12 @@ extension RequestExecutor {
                     cookieStoreHeader: cookieStoreHeader(for: request)
                 )
                 : nil
+            // Every iteration takes the token again, including a replay after
+            // a refresh. The epoch the request started in keeps a token that
+            // is taken after a hold on every target from being current.
             let cacheWriteToken = await cacheWriteToken(
                 cacheKey: cacheKey,
+                context: context,
                 runtime: runtime
             )
             let cachePreparation = await prepareCacheLookup(

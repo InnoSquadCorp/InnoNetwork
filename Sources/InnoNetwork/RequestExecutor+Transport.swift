@@ -99,7 +99,13 @@ extension RequestExecutor {
                     identityRequest.httpMethod == HTTPMethod.get.rawValue,
                     let targetURI = ResponseCacheKey.normalizedTargetURI(identityRequest.url)
                 {
-                    cacheMutationToken = await runtime.cacheMutations.writeToken(for: targetURI)
+                    // A request that started before a hold on every target
+                    // gets a generation of its own, so it never shares a
+                    // transport with a request that started after.
+                    cacheMutationToken = await runtime.cacheMutations.writeToken(
+                        for: targetURI,
+                        startedIn: responseCacheEpoch(of: context, runtime: runtime)
+                    )
                 } else {
                     cacheMutationToken = nil
                 }

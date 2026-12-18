@@ -288,6 +288,11 @@ public struct NetworkRequestContext: Sendable {
     /// New credentials and signatures are acquired after local admission waits.
     package var credentialPreparation: (@Sendable (URLRequest) async throws -> URLRequest)? = nil
     package var credentialRedaction: CredentialRedaction? = nil
+    /// The response cache epoch that the request read when it started, which
+    /// decides whether its write tokens can be current. `nil` for a context
+    /// built outside a client's request pipeline: a token is then taken for
+    /// a request starting at that moment.
+    package var responseCacheEpoch: ResponseCacheMutationCoordinator.Epoch? = nil
 
     public init(
         requestID: UUID = UUID(),
@@ -332,8 +337,8 @@ public struct NetworkRequestContext: Sendable {
     }
 
     /// The same context, except that the per-task delegate refuses to store
-    /// the response in `URLCache`. Credential preparation and redaction are
-    /// kept.
+    /// the response in `URLCache`. Credential preparation and redaction, and
+    /// the response cache epoch, are kept.
     package func disallowingURLCacheStorage() -> NetworkRequestContext {
         var restricted = NetworkRequestContext(
             requestID: requestID,
@@ -348,11 +353,12 @@ public struct NetworkRequestContext: Sendable {
         )
         restricted.credentialPreparation = credentialPreparation
         restricted.credentialRedaction = credentialRedaction
+        restricted.responseCacheEpoch = responseCacheEpoch
         return restricted
     }
 
     package func restrictingSignedRequestSharing() -> NetworkRequestContext {
-        NetworkRequestContext(
+        var restricted = NetworkRequestContext(
             requestID: requestID,
             retryIndex: retryIndex,
             metricsReporter: metricsReporter,
@@ -363,5 +369,7 @@ public struct NetworkRequestContext: Sendable {
             allowsAutomaticRedirects: false,
             allowsURLCacheStorage: false
         )
+        restricted.responseCacheEpoch = responseCacheEpoch
+        return restricted
     }
 }
