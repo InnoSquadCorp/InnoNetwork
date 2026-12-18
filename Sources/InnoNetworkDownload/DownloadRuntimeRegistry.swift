@@ -187,16 +187,21 @@ package actor DownloadRuntimeRegistry {
     }
 
     package func remove(_ task: DownloadTask) async {
-        guard let registered = tasks[task.id], registered === task else { return }
-        tasks.removeValue(forKey: task.id)
-        taskIdToTag.removeValue(forKey: task.id)
-        // A completed or cancelled task never runs again, so its completion
-        // admission can go; a long-lived manager would otherwise keep it for
-        // every task it ran. A failed task keeps it: `retry(_:)` may restart
-        // it.
+        if let registered = tasks[task.id] {
+            guard registered === task else { return }
+            tasks.removeValue(forKey: task.id)
+            taskIdToTag.removeValue(forKey: task.id)
+        } else {
+            // A failure unregisters its task, so the cancellation that later
+            // ends its retry finds it unregistered.
+            guard completionAdmissionGate != nil, await owns(task) else { return }
+        }
+        // A task that never runs again — completed, cancelled, or failed with
+        // its retry ended by a cancellation — drops its completion admission;
+        // a long-lived manager would otherwise keep it for every task it ran.
+        // A failed task that `retry(_:)` may restart keeps it.
         guard let completionAdmissionGate else { return }
-        let state = await task.state
-        guard state == .completed || state == .cancelled, tasks[task.id] == nil else { return }
+        guard await task.isRetired, tasks[task.id] == nil else { return }
         completionAdmissionGate.forget(taskID: task.id)
     }
 

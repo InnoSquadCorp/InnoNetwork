@@ -410,6 +410,20 @@ public actor DownloadTask: Identifiable {
     /// completion journal waits for a retry of the commit.
     var hasDeferredCommit: Bool { lifecycle.hasDeferredCommit }
 
+    /// Whether the task can never run again: it completed or was cancelled,
+    /// or it failed and a cancellation ended its retry. A failed task that
+    /// `retry(_:)` may still restart is not retired.
+    var isRetired: Bool {
+        switch lifecycle.state {
+        case .completed, .cancelled:
+            return true
+        case .failed:
+            return transitionClaims.manualRetryInvalidatedByCancellation
+        case .idle, .waiting, .downloading, .paused:
+            return false
+        }
+    }
+
     /// Ends a commit attempt as `.failed` while its completion journal stays
     /// for a retry of the commit. The failure and the deferred commit become
     /// visible in the same actor turn.
