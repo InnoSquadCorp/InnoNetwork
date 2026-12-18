@@ -134,7 +134,13 @@ export class FetchNetworkSession implements NetworkSession, StreamingNetworkSess
     }
 
     const headers = new Headers(this.#defaultHeaders);
-    request.headers.forEach((value, name) => headers.set(name, value));
+    const keepsDefaultContentType = hasImplicitStringBodyType(input, init);
+    request.headers.forEach((value, name) => {
+      if (name === "content-type" && keepsDefaultContentType && headers.has(name)) {
+        return;
+      }
+      headers.set(name, value);
+    });
     const redirect =
       this.#defaultHeaderPolicy === "same-origin" && request.redirect === "follow"
         ? "error"
@@ -281,6 +287,29 @@ function cancelResponseBody(response: Response, reason: string): void {
   void response.body?.cancel(reason).catch(() => {
     // The response is already being rejected; cleanup failure must not replace that result.
   });
+}
+
+/**
+ * Whether the `Request` constructor gave a string `init.body` its implicit `text/plain` type
+ * because the caller named no `Content-Type`.
+ *
+ * That type only says the body is a string, so a default `Content-Type` takes precedence over it.
+ * A type the caller names, and the type a `FormData`, `URLSearchParams` or typed `Blob` body
+ * carries, still override the default.
+ */
+function hasImplicitStringBodyType(input: NetworkInput, init?: RequestInit): boolean {
+  if (typeof init?.body !== "string") {
+    return false;
+  }
+  // The constructor reads headers from `init.headers` when present, otherwise from a `Request`
+  // input, and adds the body's type only when neither names one.
+  const callerHeaders =
+    init.headers !== undefined
+      ? new Headers(init.headers)
+      : input instanceof Request
+        ? input.headers
+        : undefined;
+  return callerHeaders?.has("content-type") !== true;
 }
 
 function parseContentLength(rawValue: string | null): number | undefined {

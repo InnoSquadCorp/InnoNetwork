@@ -77,6 +77,40 @@ describe("FetchNetworkSession", () => {
     }
   });
 
+  it("keeps a default Content-Type over a string body's implicit text/plain type", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    const form = new FormData();
+    form.append("name", "value");
+
+    await session.data("users", { method: "POST", body: "{}" });
+    await session.data("users", {
+      method: "POST",
+      body: "a,b",
+      headers: { "Content-Type": "text/csv" },
+    });
+    await session.data("users", { method: "POST", body: new URLSearchParams({ name: "value" }) });
+    await session.data("users", { method: "POST", body: form });
+
+    expect(requests[0]?.headers.get("Content-Type")).toBe("application/json");
+    expect(requests[1]?.headers.get("Content-Type")).toBe("text/csv");
+    expect(requests[2]?.headers.get("Content-Type")).toBe(
+      "application/x-www-form-urlencoded;charset=UTF-8",
+    );
+    expect(requests[3]?.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+  });
+
   it("requires an explicit all-destinations policy for unscoped default headers", async () => {
     expect(
       () => new FetchNetworkSession({ defaultHeaders: { Authorization: "Bearer secret" } }),

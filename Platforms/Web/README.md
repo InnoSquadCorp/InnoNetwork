@@ -48,6 +48,11 @@ automatically following a redirect that could propagate custom headers. Native
 `redirect: "manual"` remains available. Opt into `"all"` only when every
 initial and redirected destination is trusted.
 
+A request's own headers override the defaults. A string body's implicit
+`text/plain` type is the exception: a default `Content-Type` stays in place
+unless the request names one. `FormData`, `URLSearchParams` and typed `Blob`
+bodies keep the type they carry.
+
 ## Typed endpoint
 
 ```ts
