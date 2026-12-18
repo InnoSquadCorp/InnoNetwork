@@ -252,4 +252,33 @@ struct DownloadCompletionAdmissionGateRaceTests {
         gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: true)
         #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7) == false)
     }
+
+    @Test("Forgetting a task drops its admission state unless a stage, journal or claim still needs it")
+    func forgettingDropsOnlyIdleState() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let retired = "forget-retired-\(UUID().uuidString)"
+        let other = "forget-other-\(UUID().uuidString)"
+        for taskID in [retired, other] {
+            gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+            #expect(await gate.claimDestructiveLifecycle(taskID: taskID))
+        }
+        gate.forget(taskID: retired)
+        #expect(gate.tracksAdmission(taskID: retired) == false)
+        // The other task still refuses its retired attempt.
+        #expect(gate.tracksAdmission(taskID: other))
+        #expect(gate.beginStaging(taskID: other, taskIdentifier: 7) == false)
+
+        // A completion being staged keeps the task, and so does its journal.
+        let staging = "forget-staging-\(UUID().uuidString)"
+        gate.openAttempt(taskID: staging, taskIdentifier: 8)
+        #expect(gate.beginStaging(taskID: staging, taskIdentifier: 8))
+        gate.forget(taskID: staging)
+        #expect(gate.tracksAdmission(taskID: staging))
+        gate.finishStaging(taskID: staging, taskIdentifier: 8, journaled: true)
+        gate.forget(taskID: staging)
+        #expect(gate.tracksAdmission(taskID: staging))
+        gate.release(taskID: staging)
+        gate.forget(taskID: staging)
+        #expect(gate.tracksAdmission(taskID: staging) == false)
+    }
 }

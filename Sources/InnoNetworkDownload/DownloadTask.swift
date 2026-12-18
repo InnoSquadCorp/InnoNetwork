@@ -154,6 +154,7 @@ public actor DownloadTask: Identifiable {
         if reduction.state.isTerminal {
             transitionClaims.terminalTransitionClaimed = true
         }
+        resumeManualRetryWaitersUnlessFailed()
     }
 
     /// Assign the task state without validating the transition.
@@ -165,6 +166,7 @@ public actor DownloadTask: Identifiable {
     func restoreState(_ newState: DownloadState) {
         lifecycle.state = newState
         transitionClaims.terminalTransitionClaimed = newState.isTerminal
+        resumeManualRetryWaitersUnlessFailed()
     }
 
     func admitRestoredSuccessWhilePaused() {
@@ -746,6 +748,7 @@ public actor DownloadTask: Identifiable {
         for waiter in failureWaiters {
             waiter.resume()
         }
+        resumeManualRetryWaitersUnlessFailed()
     }
 
     /// Claims the retry of this failed task for one `retry(_:)` call until
@@ -755,9 +758,10 @@ public actor DownloadTask: Identifiable {
     /// again: claiming while the other runs could close the attempt that
     /// retry opens, and returning at once could lose a retry asked for as
     /// soon as the other one failed again. A task that is not failed is
-    /// never waited for: the running retry may be delivering a state
-    /// callback of the task it restarted and wait for it to return, and a
-    /// retry from that callback must not wait for the retry delivering it.
+    /// never waited for, and the wait ends as soon as the task stops being
+    /// failed, not when the other retry returns: once that retry restarted
+    /// the task it may wait for a state callback, and that callback may be
+    /// the very one that asked for the waiting retry.
     ///
     /// - Returns: Whether the task is failed and this caller retries it.
     func claimManualRetry() async -> Bool {
@@ -774,6 +778,19 @@ public actor DownloadTask: Identifiable {
     func releaseManualRetry() {
         guard transitionClaims.manualRetryInProgress else { return }
         transitionClaims.manualRetryInProgress = false
+        resumeManualRetryWaiters()
+    }
+
+    /// Wakes the retries waiting in ``claimManualRetry()`` once the task is
+    /// no longer failed. Each judges the task again and leaves it, instead of
+    /// waiting for the retry that restarted it to return.
+    private func resumeManualRetryWaitersUnlessFailed() {
+        guard lifecycle.state != .failed else { return }
+        resumeManualRetryWaiters()
+    }
+
+    private func resumeManualRetryWaiters() {
+        guard !transitionClaims.manualRetryWaiters.isEmpty else { return }
         let waiters = transitionClaims.manualRetryWaiters
         transitionClaims.manualRetryWaiters.removeAll(keepingCapacity: false)
         for waiter in waiters {

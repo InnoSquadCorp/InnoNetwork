@@ -46,3 +46,4 @@ API breakage: func ResponseCacheMutationCoordinator.writeToken(for:) has been re
 API breakage: func RequestExecutor.execute(_:configuration:requestBuilder:runtime:retryIndex:requestID:) has been renamed to func execute(_:configuration:requestBuilder:runtime:retryIndex:requestID:responseCacheEpoch:)
 API breakage: func RequestCoalescer.run(key:operation:) has parameter 1 type change from () async throws -> InnoNetwork.TransportResult to (InnoNetwork.TransportResult) -> Swift.Bool
 API breakage: func RequestCoalescer.run(key:operation:) has been renamed to func run(key:isShareable:operation:)
+API breakage: constructor DownloadRuntimeRegistry.init() has been removed

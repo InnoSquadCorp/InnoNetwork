@@ -77,7 +77,13 @@ package actor DownloadRuntimeRegistry {
     private var _onCompleted: (@Sendable (DownloadTask, URL) async -> Void)?
     private var _onFailed: (@Sendable (DownloadTask, DownloadError) async -> Void)?
 
-    package init() {}
+    /// The manager's completion admission, told about tasks that leave for
+    /// good. `nil` for a registry used without one.
+    private let completionAdmissionGate: DownloadCompletionAdmissionGate?
+
+    package init(completionAdmissionGate: DownloadCompletionAdmissionGate? = nil) {
+        self.completionAdmissionGate = completionAdmissionGate
+    }
 
     package func setOnProgress(_ callback: (@Sendable (DownloadTask, DownloadProgress) async -> Void)?) {
         _onProgress = callback
@@ -180,10 +186,18 @@ package actor DownloadRuntimeRegistry {
         return true
     }
 
-    package func remove(_ task: DownloadTask) {
+    package func remove(_ task: DownloadTask) async {
         guard let registered = tasks[task.id], registered === task else { return }
         tasks.removeValue(forKey: task.id)
         taskIdToTag.removeValue(forKey: task.id)
+        // A completed or cancelled task never runs again, so its completion
+        // admission can go; a long-lived manager would otherwise keep it for
+        // every task it ran. A failed task keeps it: `retry(_:)` may restart
+        // it.
+        guard let completionAdmissionGate else { return }
+        let state = await task.state
+        guard state == .completed || state == .cancelled, tasks[task.id] == nil else { return }
+        completionAdmissionGate.forget(taskID: task.id)
     }
 
     package func tasks(matching tag: CancellationTag) -> [DownloadTask] {
