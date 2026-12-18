@@ -299,7 +299,8 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 - Apply the encoder's date, data and number strategies to a value wrapped in
   `AnyEncodable` and to a top-level query value. Both were encoded with the
   value's own `encode(to:)`: a `Date` became seconds since 2001, `Data` a list
-  of bytes and `Decimal` its stored fields.
+  of bytes and `Decimal` its stored fields. The wrapper still counts as one
+  level of a `.preservedJSON` body's `maximumDepth`.
 - Measure the fixed-window `RateLimitExecutionPolicy` and the refresh failure
   cooldown on the monotonic clock. A wall clock set back stalled every
   rate-limited request, or blocked token refresh, for as long as the jump. The
@@ -345,8 +346,8 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 - Run one `retry(_:)` of a download at a time. A second retry of the same
   failed download could close the completion admission of the attempt the
   first one had just started, so its finished file was refused and the task
-  stayed `.downloading`. The second call now waits for the first and retries
-  only a task that is still failed.
+  stayed `.downloading`. The second call now waits until the first restarts
+  the task or gives up, and retries only a task that is still failed.
 - Fence cache writes across clients whose configurations were built
   separately but share one cache instance. Each configuration had its own
   mutation fence, so an earlier GET on one client could store its response
@@ -354,13 +355,12 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   that is a class or actor instance now has one fence for every configuration
   that uses it.
 - Replay a finished WebSocket task's outcome to an observer that subscribes
-  afterwards. `events(for:)` returned an empty stream and `addEventListener`
-  delivered nothing, so a failure that completed inside
-  `connect(url:subprotocols:)`, such as a URL the admission policy rejects or
-  `permessageDeflateEnabled` on the URLSession transport, could not be
-  observed. A URL rejected by admission now also reaches the error handler,
-  and a subscription still being registered when the task ended receives the
-  outcome instead of an empty stream.
+  afterwards. `events(for:)` returned an empty stream, so a failure that
+  completed inside `connect(url:subprotocols:)`, such as a URL the admission
+  policy rejects or `permessageDeflateEnabled` on the URLSession transport,
+  could not be observed. A URL rejected by admission now also reaches the
+  error handler, and a subscription still being registered when the task
+  ended receives the outcome instead of an empty stream.
 - Make `DefaultNetworkClient(configuration:)` declare that it keeps no
   cookies. The documentation said that the client installed cookie storage of
   its own, but the bare `HTTPCookieStorage()` it installed never kept a
@@ -370,36 +370,40 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   request sets itself is still sent as it is. An app that needs cookies passes
   a session with a cookie store to
   `DefaultNetworkClient(configuration:session:)`.
-- Key the response cache by the cookies that the client's `URLSession` adds
-  from its cookie store. Those cookies reach the origin without appearing in
-  the request the cache key was built from, so after a cookie-authenticated
-  app switched accounts, the next account was served the previous account's
-  cached response. The key now holds a SHA-256 fingerprint of the cookies that
-  the store adds for the URL, never the cookies themselves, and a response is
-  stored only if the store still adds those cookies when it is stored, so a
-  response the origin answered for another account after a switch, a
-  background refresh included, is not stored under the earlier account's key.
-  The check reads the cookie store, not the cookies a request was sent with,
-  so a switch to another account and back while a request is in flight,
-  signing in and back out included, goes unnoticed. A request that sets its
-  own `Cookie` header gets no cookies from the store and is keyed by that
-  header alone. As a result, an endpoint whose cookies change on every
-  response rarely hits the cache, and `PersistentResponseCache` does not store
-  a response to a request that carries cookies from the store unless
-  `storesAuthenticatedResponses` is `true`.
-- Stop request coalescing from sharing a transport between cookie identities.
-  A request made after the client's cookie store switched accounts could join
-  a transport already sent with the previous account's cookies, receive that
+- Key the response cache by the cookies that the client's `URLSession` adds from
+  its cookie store. Those cookies reach the origin without appearing in the
+  request the cache key was built from, so after a cookie-authenticated app
+  switched accounts, the next account was served the previous account's cached
+  response. The key now holds a SHA-256 fingerprint of the cookies that the
+  store adds for the URL, never the cookies themselves, and a response is stored
+  only if the store still adds those cookies when it is stored, so a response
+  the origin answered for another account after a switch, a background refresh
+  included, is not stored under the earlier account's key. URLSession adds the
+  store's cookies to every redirect hop too, so a response to a request
+  redirected to another origin or path is stored only when the store adds the
+  same cookies for the final URL; a hop in between is not checked. The check
+  reads the cookie store, not the cookies a request was sent with, so a switch
+  to another account and back while a request is in flight, signing in and back
+  out included, goes unnoticed. A request that sets its own `Cookie` header gets
+  no cookies from the store and is keyed by that header alone. As a result, an
+  endpoint whose cookies change on every response rarely hits the cache, and
+  `PersistentResponseCache` does not store a response to a request that carries
+  cookies from the store unless `storesAuthenticatedResponses` is `true`.
+- Stop request coalescing from sharing a transport between cookie identities. A
+  request made after the client's cookie store switched accounts could join a
+  transport already sent with the previous account's cookies, receive that
   account's response, and store it under the new account's cache key. The
   coalescing key now includes a SHA-256 fingerprint of the cookies that the
   store holds when a request is keyed, so only requests keyed with the same
-  cookies share a transport. The store is read when a request is keyed, not
-  when its transport is sent: a transport that waits for rate limiting or
-  admission across an account switch goes out with the new account's cookies,
-  and every request that joined it, or that joins it after a switch back,
-  receives that response. Listing `Cookie` in
-  `RequestCoalescingPolicy.excludedHeaderNames` leaves these cookies out of
-  the key as well.
+  cookies share a transport. A transport redirected to another origin or path
+  for which the store holds other cookies answers only the request that started
+  it; every request that joined it sends its own. The store is read when a
+  request is keyed, not when its transport is sent: a transport that waits for
+  rate limiting or admission across an account switch goes out with the new
+  account's cookies, and every request that joined it, or that joins it after a
+  switch back, receives that response. Listing `Cookie` in
+  `RequestCoalescingPolicy.excludedHeaderNames` leaves these cookies out of the
+  key as well.
 - Keep `URLSession`'s own cache out of a request that carries cookies from
   the session's cookie store. `URLCache` keys entries by URL alone, and the
   credential check read only the request's headers, which do not hold these
@@ -474,6 +478,42 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   last cumulative count along with the activity, so the next report added
   every earlier drop to `totalDroppedEventCount` and `overflowEventCount`
   again.
+- Forget a download's completion-admission record when the manager removes
+  the finished or cancelled task. The admission gate kept one record per task
+  for the life of the manager.
+- Throw the error that ended an `UploadManager.upload(_:fromFile:)` call
+  when `cancel(_:)` or `shutdown()` ends its task before it begins, instead of
+  always `.managerShutdown`.
+- Start a `waitsForNetworkChanges` wait from the network path at the failure.
+  It started from the path that the request, or an earlier attempt, began
+  on, so a path that went down while the request ran already counted as the
+  change, and the retry went ahead while offline and spent its attempt. A
+  retry whose path has already moved to a working one no longer waits.
+- Pause a stream's idle timeout while a delivery waits for a slow consumer
+  under backpressure. The consumer's time counted as server silence, so a
+  stream whose consumer was slower than the idle timeout failed.
+- Cap an SSE `retry:` hint at 60 seconds, or at the policy's `retryDelay` when
+  that is longer. A server could stall reconnection for as long as it named,
+  without end when no total timeout was set.
+- Answer a `304` that arrives after its stored entry was removed or replaced
+  with the response it validated, and leave the cache as it is. It failed
+  with `.underlying` (domain `InnoNetwork.ResponseCache`, code `304`) although
+  the origin had confirmed the representation the request held.
+- Release the state that `cancelAll(matching:)` keeps for a tag once no
+  request with that tag is running. Every distinct tag stayed in memory for
+  the life of the client.
+- Keep the query of a response URL as it was received when a request carries
+  a `RequestSecurity` credential. Hiding a query credential rebuilt the whole
+  query from decoded items, so a `%2B` came back as `+`, and a query without a
+  credential was rewritten too. Now only the credential's value changes.
+- Fail a multipart body whose file part changes size while it is encoded with
+  `NetworkError.configuration(reason: .invalidRequest(_:))`. The part's
+  `Content-Length` was written from the file's size before it was read, so a
+  file still being written was sent with a length that did not match it.
+- Clamp a non-finite WebSocket reconnect delay, delay cap or reconnect window.
+  `.infinity` could not be scheduled, so the task stayed `.reconnecting` with
+  nothing to end it. An infinite delay now waits as long as a timer can and
+  ends with the reconnect window, and an infinite cap or window means none.
 
 ## [6.1.1] - 2026-10-07
 

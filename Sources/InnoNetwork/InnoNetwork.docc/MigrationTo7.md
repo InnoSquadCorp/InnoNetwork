@@ -207,7 +207,10 @@ Related changes:
   classify, and for a `304` that cannot be reconciled with the stored response
   (domain `InnoNetwork.ResponseCache`, code `304`), which carries the stored
   response. 7.0 removes that stored entry before reporting the error, so a
-  replay is unconditional and receives a full response.
+  replay is unconditional and receives a full response. A `304` that arrives
+  after its stored entry was removed or replaced is not such a failure: the
+  request receives the response it validated, and the cache is left as it
+  is.
 
 See <doc:ErrorClassification> for the complete case and category tables.
 
@@ -235,7 +238,11 @@ network. It now applies only after `.reachability` — including
 ``ReachabilityReason/cellularDataUnavailable`` — or an offline configuration
 failure. Streaming handshakes and download retries use the same connectivity
 table. `URLError.cannotConnectToHost` is a connection timeout, not a
-connectivity failure, so a retry after it goes straight to backoff.
+connectivity failure, so a retry after it goes straight to backoff. The wait
+starts from the network path at the failure rather than the one the request
+started on, so a path that went down while the request ran is not taken for
+the change it waits for, and a retry goes ahead at once when the path has
+already moved to a working one.
 
 `501 Not Implemented`, `505 HTTP Version Not Supported`, `506 Variant Also
 Negotiates`, `508 Loop Detected`, `510 Not Extended`, and `511 Network
@@ -396,7 +403,7 @@ with more detail.
 | `URLError.dataNotAllowed`, `.internationalRoamingOff`, and `.callIsActive` arrive as `.reachability(.cellularDataUnavailable, …)` instead of `.underlying`, so the network wait, `stale-if-error`, and stream resume apply to them. | Code that matched these codes inside `.underlying`; dashboards keyed on `4001` | Not possible; match the new reason |
 | `advanced` uses a 30 s timeout, the protocol cache policy, and 256-event buffers. | Every client built with `advanced` | The ``TransportPack`` and ``ObservabilityPack`` values in the table above |
 | A request with a credential header, or with cookies that the session's cookie store adds to it, never stores its response in `URLSession`'s cache, and under the protocol cache policy does not read it either, with either preset. | Apps that relied on `URLCache` for authenticated requests, cookie-authenticated ones included | No exact equivalent; reuse responses through ``CachePack``, or choose a cache-first policy explicitly |
-| `waitsForNetworkChanges` waits only after a connectivity failure, for requests, stream handshakes, and downloads. | Apps that relied on the wait to space out retries after server errors | Lengthen the backoff delay |
+| `waitsForNetworkChanges` waits only after a connectivity failure, for requests, stream handshakes, and downloads, and starts from the network path at the failure. | Apps that relied on the wait to space out retries after server errors | Lengthen the backoff delay |
 | Only a session that cannot be renewed becomes `.authentication(.refreshFailed)`, which is not retried, for the proactive refresh and the replay after a `401` alike. | Refresh closures that throw their own error type for a network problem | Rethrow the `URLError` or ``NetworkError`` |
 | A credential provider's transient transport failure keeps its secret-free classification, is retried, and does not use up the request's single renewal. | ``RequestSecurity`` providers that call a backend | Throw your own error type from the provider |
 | Policy rejections and authentication failures are not retried by the built-in policy or counted by the circuit breaker. | Apps that relied on an automatic retry after them | A custom ``RetryPolicy`` for the retry; breaker counting cannot be restored |
@@ -406,19 +413,22 @@ with more detail.
 | ``NetworkError/isUserVisible`` is `false` for a request credential contract the code got wrong (invalid requirements, origin mismatch, credential conflict, unsupported execution). | UI that shows every user-visible error | Not configurable; route sign-in on ``NetworkRecoveryDisposition/reauthenticate`` |
 | A refresh endpoint's transient status reaches the caller without the refresh request, and a renewal stopped by a local decision about the provider's transport is not reported as `.refreshFailed`. | Code that read the refresh request from the error | Not configurable |
 | Stream handshakes refresh once and take part in the circuit breaker. | Session-authenticated streams; clients with a breaker | An `.anonymous` stream; a separate client |
-| An unreconcilable `304` removes the stored entry, so a replay is unconditional. | Servers with inconsistent validators | Not configurable |
+| An unreconcilable `304` removes the stored entry, so a replay is unconditional. A `304` that arrives after its entry was removed or replaced answers with the response it validated. | Servers with inconsistent validators | Not configurable |
 | Every access to ``NetworkOperation/events`` returns its own stream that replays the lifecycle, so each consumer receives both events; consumers sharing the 6.x stream divided them. | Code that observes `events` from more than one place | Not configurable |
 | An inactive VPN path reports `.vpnInactive` instead of `.unknown` on Swift 6.2 and 6.3. | Code that treats ``NetworkUnsatisfiedReason/unknown`` specially | Not configurable |
 | A `+` in a serialized query name or value is sent as `%2B`, and a query in the configured base URL is sent byte for byte by the client's requests and streams. `InnoNetworkClientTransport` still replaces it with the generated request's query, as in 6.x. | Servers that expected a literal `+`; stored responses for URLs with a `+` miss once | Not configurable |
 | A trailing `/` on an endpoint path is kept, for requests, streams, and `InnoNetworkClientTransport`. | Endpoints declared with a trailing `/` against servers that route only the slashless path | Remove the trailing `/` |
 | An OAuth renewal keeps running when every request waiting for it is cancelled, and later requests join it. | ``OAuthCredentialRefreshing`` providers that relied on cancellation | Not configurable; give the provider its own timeout |
 | Configurations built separately around the same cache instance share one cache mutation fence. | Apps that share a cache between differently configured clients | Separate cache instances |
-| Cookies that the client's `URLSession` adds from its cookie store are part of the response cache key as a SHA-256 fingerprint, and a response is stored only while the store still adds them. Endpoints whose cookies change on every response rarely hit the cache, and `PersistentResponseCache` stores these responses only with `storesAuthenticatedResponses: true`. | Apps that cache responses to requests that carry stored cookies; custom caches that read ``ResponseCacheKey/headers`` | Not configurable |
-| With request coalescing enabled, cookies that the client's `URLSession` adds from its cookie store are part of the coalescing key as a SHA-256 fingerprint, so requests keyed with different cookie-store cookies no longer share a transport. The key reads the store when a request is keyed, not when its transport is sent: if the account switches while a transport waits for rate limiting or admission, every request that joined it receives the new account's response, and after a switch back a request keyed under the first account can still join it. Give each account its own client and cookie store to rule this out. | Apps that enable ``RequestCoalescingPolicy`` and authenticate with cookies from a cookie store | List `Cookie` in ``RequestCoalescingPolicy/excludedHeaderNames``, which also leaves a request's own `Cookie` header out of the key |
-| A WebSocket task that already ended replays its outcome once to `events(for:)` and `addEventListener`, and a URL rejected inside `connect` reaches the error handler. | Code that subscribes after a task ended | Not configurable |
+| Cookies that the client's `URLSession` adds from its cookie store are part of the response cache key as a SHA-256 fingerprint, and a response is stored only while the store still adds them. A response to a request redirected to another origin or path is stored only when the store adds the same cookies for the final URL. Endpoints whose cookies change on every response rarely hit the cache, and `PersistentResponseCache` stores these responses only with `storesAuthenticatedResponses: true`. | Apps that cache responses to requests that carry stored cookies; custom caches that read ``ResponseCacheKey/headers`` | Not configurable |
+| With request coalescing enabled, cookies that the client's `URLSession` adds from its cookie store are part of the coalescing key as a SHA-256 fingerprint, so requests keyed with different cookie-store cookies no longer share a transport, and a transport redirected to another origin or path for which the store holds other cookies answers only the request that started it. The key reads the store when a request is keyed, not when its transport is sent: if the account switches while a transport waits for rate limiting or admission, every request that joined it receives the new account's response, and after a switch back a request keyed under the first account can still join it. Give each account its own client and cookie store to rule this out. | Apps that enable ``RequestCoalescingPolicy`` and authenticate with cookies from a cookie store | List `Cookie` in ``RequestCoalescingPolicy/excludedHeaderNames``, which also leaves a request's own `Cookie` header out of the key |
+| A WebSocket task that already ended replays its outcome once to `events(for:)`, and a URL rejected inside `connect` reaches the error handler. | Code that subscribes after a task ended | Not configurable |
 | `.staleWhileRevalidate` revalidates a response stored with `Cache-Control: must-revalidate` once it is past `maxAge` instead of returning it from the stale window. | Apps whose origins send `must-revalidate`, including authenticated responses stored because of it | Not configurable |
 | `disconnect` during a WebSocket opening handshake or reconnect wait ends the task at once with `.manual` instead of `.handshakeTimeout` after the close-handshake timeout. | Code that expected `.handshakeTimeout` after its own disconnect | Not configurable |
 | A custom multipart boundary containing `(`, `)`, `,`, `/`, `:`, `=`, or `?` is quoted in the `Content-Type` header. | Servers or tests that compare the header text exactly | Choose a boundary without those characters |
+| A multipart file part whose file changes size while the body is encoded throws `NetworkError.configuration(reason: .invalidRequest(_:))` instead of sending a part whose `Content-Length` does not match it. | Uploads of files that are still being written | Upload a finished copy |
+| An SSE `retry:` field sets the reconnect delay up to 60 seconds, or up to the policy's `retryDelay` when that is longer. | Servers that ask for longer pauses | A longer `retryDelay` allows a longer hint |
+| A stream's idle timeout does not run while a delivery waits for a slow consumer under backpressure. | Code that relied on the idle timeout to end a stream whose consumer fell behind | Not configurable |
 
 Downloads validate the HTTP status, resume a retry from resume data, and honor
 `pause(_:)` during a retry wait, including after a relaunch. A WebSocket
