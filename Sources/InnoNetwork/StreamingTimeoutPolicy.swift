@@ -177,6 +177,12 @@ package final class StreamingTimeoutWatchdog: Sendable {
 
     private func run() async {
         while true {
+            // The clock is read before the state. A consumer wait that the
+            // snapshot still shows had not ended at `now`, so pausing the idle
+            // deadline there can only bring it early, which the loop
+            // rechecks. Read after the snapshot, the clock could follow a wait
+            // that ended in between and push the deadline late.
+            let now = clock.monotonicNow()
             let snapshot = state.withLock {
                 (
                     acceptedAt: $0.acceptedAt,
@@ -187,7 +193,6 @@ package final class StreamingTimeoutWatchdog: Sendable {
                 )
             }
             if snapshot.isFinished { return }
-            let now = clock.monotonicNow()
             // While the consumer holds the stream, the idle deadline keeps
             // moving with the clock; the sleeper wakes at most once per idle
             // interval to look again.
