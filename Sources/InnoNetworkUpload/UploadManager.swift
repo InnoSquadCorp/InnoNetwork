@@ -23,6 +23,7 @@ public actor UploadManager {
     private let startPreparationHook: (@Sendable (String) async -> Void)?
     private let startCommitHook: (@Sendable (String) async -> Void)?
     private let adoptionPreparationHook: (@Sendable (String) async -> Void)?
+    private let terminalRecordHook: (@Sendable (String) async -> Void)?
     private let terminalPublicationHook: (@Sendable () async -> Void)?
     private nonisolated let consumerTask =
         OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
@@ -95,6 +96,7 @@ public actor UploadManager {
         self.startPreparationHook = nil
         self.startCommitHook = nil
         self.adoptionPreparationHook = nil
+        self.terminalRecordHook = nil
         self.terminalPublicationHook = nil
         self.eventHub = TaskEventHub(
             policy: configuration.eventDeliveryPolicy,
@@ -121,6 +123,7 @@ public actor UploadManager {
         startPreparationHook: (@Sendable (String) async -> Void)? = nil,
         startCommitHook: (@Sendable (String) async -> Void)? = nil,
         adoptionPreparationHook: (@Sendable (String) async -> Void)? = nil,
+        terminalRecordHook: (@Sendable (String) async -> Void)? = nil,
         terminalPublicationHook: (@Sendable () async -> Void)? = nil
     ) {
         self.configuration = configuration
@@ -132,6 +135,7 @@ public actor UploadManager {
         self.startPreparationHook = startPreparationHook
         self.startCommitHook = startCommitHook
         self.adoptionPreparationHook = adoptionPreparationHook
+        self.terminalRecordHook = terminalRecordHook
         self.terminalPublicationHook = terminalPublicationHook
         self.eventHub = TaskEventHub(
             policy: configuration.eventDeliveryPolicy,
@@ -880,6 +884,7 @@ public actor UploadManager {
         guard beginTerminalTransition(of: task.id) else { return }
         defer { finishTerminalTransition(of: task.id) }
         guard await task.fail(with: error, receipt: receipt) else { return }
+        await terminalRecordHook?(task.id)
         recordTerminal(task.id)
         removeRuntime(for: task.id)
         await eventHub.publishTerminalAndFinish(.failed(error), for: task.id)
@@ -975,6 +980,10 @@ public actor UploadManager {
 
     private func recordTerminal(_ logicalID: String) {
         adoptingTaskIDs.remove(logicalID)
+        // The record comes after the task's own terminal transition. A start
+        // that failed meanwhile may have discarded the task, and history
+        // lists only tasks still held.
+        guard tasks[logicalID] != nil else { return }
         terminalTaskOrder.removeAll { $0 == logicalID }
         terminalTaskOrder.append(logicalID)
         guard let maximum = configuration.resourcePolicy.maximumRetainedTerminalTasks else { return }
@@ -987,9 +996,10 @@ public actor UploadManager {
     }
 
     /// Drops a task whose start failed after it was committed. `allTasks()`
-    /// already lists it, so a concurrent ``cancel(_:)`` may have recorded it
-    /// as terminal; that record goes with it, or the task would stay counted
-    /// as terminal history that no longer exists.
+    /// already lists it, so a concurrent ``cancel(_:)`` may record it as
+    /// terminal. A record made before goes with it, and `recordTerminal`
+    /// makes none after; either would leave the task counted as terminal
+    /// history that no longer exists.
     private func discardUnstartedTask(_ logicalID: String) {
         removeRuntime(for: logicalID)
         tasks.removeValue(forKey: logicalID)

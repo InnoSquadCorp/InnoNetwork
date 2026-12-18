@@ -685,6 +685,57 @@ struct UploadManagerTests {
         await manager.shutdown()
     }
 
+    @Test("A cancellation that records the task after its failed start discarded it holds no slot")
+    func lateTerminalRecordOfDiscardedStartHoldsNoSlot() async throws {
+        let commitGate = UploadRestorationTestGate()
+        let recordGate = UploadRestorationTestGate()
+        let resourcePolicy = UploadResourcePolicy(
+            maximumTrackedTasks: 1,
+            maximumBufferedDelegateEvents: 8,
+            maximumBufferedDelegateBytes: 1_024,
+            maximumPendingUnknownTasks: 1
+        )
+        let (manager, session, _) = makeUploadHarness(
+            configuration: .advanced(resourcePolicy: resourcePolicy),
+            startCommitHook: { _ in await commitGate.wait() },
+            terminalRecordHook: { _ in await recordGate.wait() }
+        )
+        let file = try makeTemporaryUploadFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        var mutableRequest = URLRequest(url: URL(string: "https://upload.example.test/files")!)
+        mutableRequest.httpMethod = "POST"
+        let request = mutableRequest
+
+        let start = Task { () -> UploadError? in
+            do throws(UploadError) {
+                _ = try await manager.upload(request, fromFile: file)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        await commitGate.waitUntilEntered()
+        let listed = try #require(await manager.allTasks().first)
+        let cancellation = Task { await manager.cancel(listed) }
+        // The cancellation failed the task and has not recorded it yet when
+        // the start finds the task failed and discards it.
+        await recordGate.waitUntilEntered()
+        await commitGate.open()
+        #expect(await start.value == .cancelled)
+        await recordGate.open()
+        await cancellation.value
+        #expect(await manager.allTasks().isEmpty)
+
+        // The late record adds no terminal history for the discarded task, so
+        // exactly one new upload fits under the limit of one.
+        _ = try await manager.upload(request, fromFile: file)
+        await #expect(throws: UploadError.resourceLimitExceeded(limit: 1)) {
+            _ = try await manager.upload(request, fromFile: file)
+        }
+        #expect(session.taskCount == 2)
+        await manager.shutdown()
+    }
+
     @Test("Shutdown remains bounded when invalidation callback is missing")
     func shutdownTimesOutAndRemainsIdempotent() async {
         let (manager, session, _) = makeUploadHarness(
