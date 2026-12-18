@@ -87,6 +87,14 @@ still join it. The multi-account registry rules this out too. Listing
 `Cookie` in `excludedHeaderNames` leaves these cookies out of the coalescing
 key.
 
+URLSession adds the store's cookies to every redirect hop too, and neither key
+names those. A response to a request redirected to another origin or path is
+stored only when the store adds the same cookies for the final URL as for the
+request's URL. With request coalescing, a transport redirected that way
+answers only the request that started it, and every request that joined it
+sends its own, unless `Cookie` is listed in `excludedHeaderNames`. Only the
+final URL is checked, not a hop in between.
+
 ## Cookies and URLSession's cache
 
 `URLSession`'s own `URLCache` keys entries by URL and ignores cookies. A

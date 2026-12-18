@@ -37,6 +37,11 @@ import os
 /// still join it. Give each account its own client and cookie store when that
 /// must not happen.
 ///
+/// URLSession also adds the store's cookies to each redirect hop. When a
+/// transport ends at another origin or path for which the store holds other
+/// cookies than its key, only the request that started it receives its
+/// response; every request that joined it sends its own request.
+///
 /// Listing `"Cookie"` in `excludedHeaderNames` leaves both a request's own
 /// `Cookie` header and the cookie-store cookies out of the key, which is only
 /// safe when every coalesced caller shares one identity.
@@ -149,8 +154,16 @@ package struct TransportResult: Sendable {
 
 
 package actor RequestCoalescer {
+    /// Thrown to a caller that joined a transport whose result cannot answer
+    /// it, so that it sends a request of its own.
+    package struct UnshareableResult: Error {}
+
     private struct Entry {
         let id: UUID
+        /// The caller whose request started the transport. A result that
+        /// cannot be shared still answers it, as an uncoalesced request would.
+        let starterID: UUID
+        let isShareable: @Sendable (TransportResult) -> Bool
         var task: Task<Void, Never>?
         var waiters: [UUID: CheckedContinuation<TransportResult, Error>]
     }
@@ -218,8 +231,15 @@ package actor RequestCoalescer {
         insertCancelledWaiter(key: key, waiterID: waiterID, recordedAt: recordedAt)
     }
 
+    /// Runs `operation` once for every caller with the same `key`.
+    ///
+    /// `isShareable` judges a successful result of the operation that a
+    /// caller starts. A result it refuses answers only that caller; every
+    /// caller that joined it gets ``UnshareableResult`` and sends its own
+    /// request.
     package func run(
         key: RequestDedupKey,
+        isShareable: @escaping @Sendable (TransportResult) -> Bool = { _ in true },
         operation: @escaping @Sendable () async throws -> TransportResult
     ) async throws -> TransportResult {
         let waiterID = UUID()
@@ -230,6 +250,7 @@ package actor RequestCoalescer {
                     key: key,
                     waiterID: waiterID,
                     continuation: continuation,
+                    isShareable: isShareable,
                     operation: operation
                 )
             }
@@ -262,6 +283,7 @@ package actor RequestCoalescer {
         key: RequestDedupKey,
         waiterID: UUID,
         continuation: CheckedContinuation<TransportResult, Error>,
+        isShareable: @escaping @Sendable (TransportResult) -> Bool,
         operation: @escaping @Sendable () async throws -> TransportResult
     ) {
         pruneCancelledWaiters(recordedAt: now())
@@ -278,7 +300,13 @@ package actor RequestCoalescer {
         }
 
         let entryID = UUID()
-        entries[key] = Entry(id: entryID, task: nil, waiters: [waiterID: continuation])
+        entries[key] = Entry(
+            id: entryID,
+            starterID: waiterID,
+            isShareable: isShareable,
+            task: nil,
+            waiters: [waiterID: continuation]
+        )
         resumeSatisfiedWaiterCountWaiters()
         let task = Task(priority: Task.currentPriority) { @Sendable in
             do {
@@ -311,11 +339,19 @@ package actor RequestCoalescer {
             marks.subtract(intersection)
             return intersection
         }
+        let isShareable: Bool
+        if case .success(let transport) = result {
+            isShareable = entry.isShareable(transport)
+        } else {
+            isShareable = true
+        }
         for (waiterID, continuation) in entry.waiters {
             if cancelledIDs.contains(waiterID) {
                 continuation.resume(throwing: CancellationError())
-            } else {
+            } else if isShareable || waiterID == entry.starterID {
                 continuation.resume(with: result)
+            } else {
+                continuation.resume(throwing: UnshareableResult())
             }
         }
     }

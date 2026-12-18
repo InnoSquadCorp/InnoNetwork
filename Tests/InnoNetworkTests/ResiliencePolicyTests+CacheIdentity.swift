@@ -436,23 +436,25 @@ extension ResiliencePolicyTests {
         #expect(await cache.get(key)?.storedAt ?? storedAt > storedAt)
     }
 
-    @Test("304 after cached entry disappears throws cacheRevalidationFailed")
-    func etagNotModifiedThrowsWhenCachedEntryDisappears() async throws {
+    @Test("A 304 after the cached entry was removed answers the caller and leaves the entry removed")
+    func etagNotModifiedAfterEntryRemovalAnswersWithoutRestoring() async throws {
         let cache = InMemoryResponseCache()
         let key = resilienceUserCacheKey()
-        let body = try JSONEncoder().encode(ResilienceUser(id: 1, name: "cached"))
+        let cachedUser = ResilienceUser(id: 1, name: "cached")
         await cache.set(
             key,
             CachedResponse(
-                data: body,
+                data: try JSONEncoder().encode(cachedUser),
                 headers: ["ETag": "v1"],
                 storedAt: Date(timeIntervalSinceNow: -60)
             )
         )
+        // The session removes the entry while the conditional request is in
+        // flight, as a `removeAll()` at sign-out does.
         let session = ResilienceCacheInvalidatingURLSession(
             cache: cache,
             cacheKey: key,
-            resilienceQueuedResponse: try resilienceQueuedResponse(statusCode: 304, headers: ["ETag": "v2"])
+            resilienceQueuedResponse: try resilienceQueuedResponse(statusCode: 304, headers: ["ETag": "v1"])
         )
         let client = DefaultNetworkClient(
             configuration: resilienceMakeLocalizedCacheConfiguration(
@@ -462,18 +464,48 @@ extension ResiliencePolicyTests {
             session: session
         )
 
-        do {
-            _ = try await client.request(ResilienceGetRequest())
-            Issue.record("Expected cache-revalidation-failed underlying error, got success")
-        } catch {
-            guard case .underlying(let underlying, let cached?) = error,
-                underlying.domain == "InnoNetwork.ResponseCache"
-            else {
-                Issue.record("Expected .underlying with InnoNetwork.ResponseCache domain, got \(error)")
-                return
-            }
-            #expect(cached.statusCode == 200)
-        }
+        let user = try await client.request(ResilienceGetRequest())
+
+        #expect(user == cachedUser)
+        #expect(await cache.get(key) == nil, "the 304 restored an entry that was removed")
+    }
+
+    @Test("A 304 after another request replaced the cached entry answers the caller and keeps the newer entry")
+    func etagNotModifiedAfterEntryReplacementKeepsNewerEntry() async throws {
+        let cache = InMemoryResponseCache()
+        let key = resilienceUserCacheKey()
+        let cachedUser = ResilienceUser(id: 1, name: "cached")
+        await cache.set(
+            key,
+            CachedResponse(
+                data: try JSONEncoder().encode(cachedUser),
+                headers: ["ETag": "v1"],
+                storedAt: Date(timeIntervalSinceNow: -60)
+            )
+        )
+        let newer = CachedResponse(
+            data: try JSONEncoder().encode(ResilienceUser(id: 1, name: "newer")),
+            headers: ["ETag": "v2"],
+            storedAt: Date()
+        )
+        let session = ResilienceCacheReplacingURLSession(
+            cache: cache,
+            cacheKey: key,
+            replacement: newer,
+            response: try resilienceQueuedResponse(statusCode: 304, headers: ["ETag": "v1"])
+        )
+        let client = DefaultNetworkClient(
+            configuration: resilienceMakeLocalizedCacheConfiguration(
+                responseCachePolicy: .cacheFirst(maxAge: .seconds(1)),
+                responseCache: cache
+            ),
+            session: session
+        )
+
+        let user = try await client.request(ResilienceGetRequest())
+
+        #expect(user == cachedUser)
+        #expect(await cache.get(key)?.data == newer.data, "the 304 replaced the newer entry")
     }
 
     @Test("304 carrying a different Vary header invalidates the stored vary snapshot")
@@ -874,4 +906,31 @@ extension ResiliencePolicyTests {
         #expect(await cachedOnlySession.requestCount == 0)
     }
 
+}
+
+/// Replaces the cached entry with a newer response while the request is in
+/// flight, as a concurrent request that stores its own response does.
+private final class ResilienceCacheReplacingURLSession: URLSessionProtocol, Sendable {
+    private let cache: InMemoryResponseCache
+    private let cacheKey: ResponseCacheKey
+    private let replacement: CachedResponse
+    private let response: ResilienceQueuedHTTPResponse
+
+    init(
+        cache: InMemoryResponseCache,
+        cacheKey: ResponseCacheKey,
+        replacement: CachedResponse,
+        response: ResilienceQueuedHTTPResponse
+    ) {
+        self.cache = cache
+        self.cacheKey = cacheKey
+        self.replacement = replacement
+        self.response = response
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        _ = request
+        await cache.set(cacheKey, replacement)
+        return (response.data, response.response)
+    }
 }

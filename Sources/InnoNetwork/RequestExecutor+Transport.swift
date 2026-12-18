@@ -124,17 +124,38 @@ extension RequestExecutor {
                     // only within the same mutation generation.
                     NetworkOperationDeadlineContext.mark(.transport)
                     defer { withExtendedLifetime(cacheMutationToken) {} }
-                    return try await runtime.requestCoalescer.run(key: key) {
-                        try await self.transportAndRecordCircuit(
-                            request: request,
-                            identityRequest: identityRequest,
-                            bodySource: bodySource,
-                            configuration: configuration,
-                            context: context,
-                            runtime: runtime,
-                            policy: configuration.circuitBreakerPolicy,
-                            circuitProbe: circuitProbe
-                        )
+                    // URLSession adds the store's cookies to every redirect
+                    // hop, which the key does not name. A response from a URL
+                    // that the store adds other cookies for answers only the
+                    // caller whose request it is; every other caller sends
+                    // its own request below.
+                    let excludesCookies = configuration.requestCoalescingPolicy.excludedHeaderNames.contains("cookie")
+                    do {
+                        return try await runtime.requestCoalescer.run(
+                            key: key,
+                            isShareable: { transport in
+                                excludesCookies
+                                    || self.redirectKeepsKeyedCookies(
+                                        finalURL: transport.response.url,
+                                        request: identityRequest,
+                                        keyedCookieStoreFingerprint: key.cookieStoreFingerprint
+                                    )
+                            }
+                        ) {
+                            try await self.transportAndRecordCircuit(
+                                request: request,
+                                identityRequest: identityRequest,
+                                bodySource: bodySource,
+                                configuration: configuration,
+                                context: context,
+                                runtime: runtime,
+                                policy: configuration.circuitBreakerPolicy,
+                                circuitProbe: circuitProbe
+                            )
+                        }
+                    } catch is RequestCoalescer.UnshareableResult {
+                        // The shared response answered another caller's
+                        // cookies; this caller's own request goes out below.
                     }
                 }
             }

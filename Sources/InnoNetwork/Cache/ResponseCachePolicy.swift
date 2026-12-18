@@ -856,13 +856,14 @@ package func evaluateVary(
 /// representation — it describes the variant the origin would have
 /// served on a full 200. When those differ, re-keying the stored entry
 /// against the new `Vary` snapshot would silently move it to a different
-/// cache dimension, so the executor must keep the existing snapshot and
-/// only refresh freshness instead of rewriting the entry.
+/// cache dimension, and refreshing it would keep a representation selected
+/// under the old one. The executor answers the request with the validated
+/// representation and removes the entry, so the next request stores a full
+/// 200 under the revised `Vary`.
 ///
 /// Comparison is case-insensitive on header *names* only; whitespace
 /// around tokens is trimmed. A 304 that does not carry a `Vary` header
-/// is treated as "no revision" — the caller preserves the cached
-/// snapshot.
+/// is treated as "no revision" — the caller refreshes the stored entry.
 package func notModifiedRevisesVary(
     cached: CachedResponse,
     notModifiedHeaders: [AnyHashable: Any]?

@@ -192,7 +192,15 @@ extension RequestExecutor {
                         responseTime: timedNetworkResponse.responseReceivedAt
                     )
                 )
-                if notModifiedRevisesVary(
+                if !substitution.isStoredEntryCurrent {
+                    // The entry was removed or replaced while this request
+                    // was in flight. The `304` still validates the response
+                    // this request was built from, so it answers the caller,
+                    // but the cache is left as it is: a removed entry stays
+                    // removed and a newer one is kept.
+                    try enforceResponseBodyLimit(revalidatedResponse, configuration: configuration)
+                    return revalidatedResponse
+                } else if notModifiedRevisesVary(
                     cached: substitution.cached,
                     notModifiedHeaders: networkResponse.response?.allHeaderFields
                 ) {
@@ -221,7 +229,10 @@ extension RequestExecutor {
                         requestStartedAt: timedNetworkResponse.requestStartedAt,
                         responseReceivedAt: timedNetworkResponse.responseReceivedAt,
                         runtime: runtime,
-                        writeToken: cacheWriteToken
+                        writeToken: cacheWriteToken,
+                        // The merged response names the request URL; the 304
+                        // names the URL it came from.
+                        transportResponseURL: networkResponse.response?.url
                     )
                     return revalidatedResponse
                 }

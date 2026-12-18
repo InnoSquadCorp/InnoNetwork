@@ -7,6 +7,12 @@ import OSLog
 struct NotModifiedSubstitution {
     let mergedResponse: Response
     let cached: CachedResponse
+    /// Whether the cache still holds the stored response the conditional
+    /// request was built from. A `304` still validates that response when
+    /// the entry was removed or replaced while the request was in flight, so
+    /// the substitution answers the caller, but it neither refreshes nor
+    /// removes an entry that is no longer that response.
+    let isStoredEntryCurrent: Bool
 }
 
 /// A `304` whose validators identify a different representation than the
