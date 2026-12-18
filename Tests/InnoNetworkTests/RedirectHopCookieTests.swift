@@ -310,4 +310,25 @@ struct RedirectHopCookieTests {
         #expect(try await second.value == RedirectHopProbeResponse(serial: 1, account: "anonymous"))
         #expect(await session.sentRequestCount == 1)
     }
+
+    @Test("URLs whose paths differ only in percent-encoding do not share a cookie scope")
+    func percentEncodedPathIsItsOwnCookieScope() throws {
+        let host = "cookie-scope-\(UUID().uuidString.lowercased()).example.com"
+        let plain = try #require(URL(string: "https://\(host)/a/b"))
+        let encoded = try #require(URL(string: "https://\(host)/a%2Fb"))
+        let otherQuery = try #require(URL(string: "https://\(host)/a/b?page=2"))
+        // `URL.path` decodes both paths alike, but a cookie store matches a
+        // cookie's path against the path as sent.
+        #expect(plain.path == encoded.path)
+        let jar = try #require(URLSessionConfiguration.ephemeral.httpCookieStorage)
+        let cookie = try #require(
+            HTTPCookie(properties: [.domain: host, .path: "/a/", .name: "session", .value: "account-a"])
+        )
+        jar.setCookie(cookie)
+        #expect(jar.cookies(for: plain)?.map(\.value) == ["account-a"])
+        #expect(jar.cookies(for: encoded)?.isEmpty ?? true)
+
+        #expect(RequestExecutor.sharesCookieScope(plain, encoded) == false)
+        #expect(RequestExecutor.sharesCookieScope(plain, otherQuery))
+    }
 }

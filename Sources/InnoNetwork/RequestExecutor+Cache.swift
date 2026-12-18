@@ -819,8 +819,14 @@ extension RequestExecutor {
 
     /// Whether a cookie store adds the same cookies to requests for both
     /// URLs: cookies match a URL by its origin and path, never by its query.
+    ///
+    /// The path is compared as it is sent, percent-encoding included. A
+    /// cookie store matches a cookie's path against that form, so `/a/b`
+    /// gets a cookie for `/a/` and `/a%2Fb` does not, although `URL.path`
+    /// decodes both to `/a/b`.
     static func sharesCookieScope(_ lhs: URL, _ rhs: URL) -> Bool {
-        NetworkOriginNormalizer.isSameOrigin(lhs, rhs) && lhs.path == rhs.path
+        NetworkOriginNormalizer.isSameOrigin(lhs, rhs)
+            && lhs.path(percentEncoded: true) == rhs.path(percentEncoded: true)
     }
 
     func cacheWriteToken(
