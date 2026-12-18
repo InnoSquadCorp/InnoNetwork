@@ -123,7 +123,8 @@ export class FetchNetworkSession implements NetworkSession, StreamingNetworkSess
       typeof input === "string" && this.#baseUrl !== undefined
         ? new URL(input, this.#baseUrl)
         : input;
-    const request = new Request(resolvedInput, init);
+    const requestInit = withRereadableStringBodyHeaders(init);
+    const request = new Request(resolvedInput, requestInit);
     if (
       [...this.#defaultHeaders].length === 0 ||
       (this.#defaultHeaderPolicy === "same-origin" &&
@@ -134,7 +135,7 @@ export class FetchNetworkSession implements NetworkSession, StreamingNetworkSess
     }
 
     const headers = new Headers(this.#defaultHeaders);
-    const keepsDefaultContentType = hasImplicitStringBodyType(input, init);
+    const keepsDefaultContentType = hasImplicitStringBodyType(input, requestInit);
     request.headers.forEach((value, name) => {
       if (name === "content-type" && keepsDefaultContentType && headers.has(name)) {
         return;
@@ -287,6 +288,21 @@ function cancelResponseBody(response: Response, reason: string): void {
   void response.body?.cancel(reason).catch(() => {
     // The response is already being rejected; cleanup failure must not replace that result.
   });
+}
+
+/**
+ * Copies the caller headers of a string-body `init` into a `Headers`, which can be read again.
+ *
+ * `init.headers` may be a one-shot iterable, such as a generator, that the `Request` constructor
+ * exhausts; `hasImplicitStringBodyType` reads the same copy afterwards. Only a string body needs
+ * that second read, so any other `init`, a `Request` passed as one included, reaches the
+ * constructor as it is.
+ */
+function withRereadableStringBodyHeaders(init?: RequestInit): RequestInit | undefined {
+  if (typeof init?.body !== "string" || init.headers === undefined) {
+    return init;
+  }
+  return { ...init, headers: new Headers(init.headers) };
 }
 
 /**

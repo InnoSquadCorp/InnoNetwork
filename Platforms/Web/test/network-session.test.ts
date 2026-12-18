@@ -111,6 +111,33 @@ describe("FetchNetworkSession", () => {
     expect(requests[3]?.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
   });
 
+  it("reads one-shot caller headers of a string body only once", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    function* csvHeaders(): Generator<[string, string]> {
+      yield ["Content-Type", "text/csv"];
+    }
+    // Fetch takes any iterable of pairs, which JavaScript callers may pass, while TypeScript's
+    // `HeadersInit` names none; the generator goes in as such a caller's would.
+    const init: RequestInit = { method: "POST", body: "a,b" };
+    Object.assign(init, { headers: csvHeaders() });
+
+    await session.data("users", init);
+
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
   it("requires an explicit all-destinations policy for unscoped default headers", async () => {
     expect(
       () => new FetchNetworkSession({ defaultHeaders: { Authorization: "Bearer secret" } }),
