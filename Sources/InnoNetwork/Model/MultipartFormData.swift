@@ -275,7 +275,8 @@ public struct MultipartFormData: Sendable {
 
     /// Encodes the form into a temporary file, invokes `body` with the
     /// file's URL, and removes the temporary file before returning —
-    /// regardless of whether `body` returned normally or threw.
+    /// regardless of whether encoding failed or `body` returned normally
+    /// or threw.
     ///
     /// `writeEncodedData(to:)` leaves cleanup to the caller, which is
     /// the right contract for the network executor (it hands the
@@ -333,13 +334,16 @@ public struct MultipartFormData: Sendable {
             "InnoNetwork.multipart.\(UUID().uuidString)",
             isDirectory: false
         )
-        try writeEncodedData(to: stagedURL)
+        // Registered before the write: a write that fails part-way, such
+        // as a file part that changed while it was read, leaves partial
+        // bytes that must not outlive the call either.
         defer {
             try? manager.removeItem(at: stagedURL)
             if createdReplacementDirectory {
                 try? manager.removeItem(at: baseDirectory)
             }
         }
+        try writeEncodedData(to: stagedURL)
         return try body(stagedURL)
     }
 
