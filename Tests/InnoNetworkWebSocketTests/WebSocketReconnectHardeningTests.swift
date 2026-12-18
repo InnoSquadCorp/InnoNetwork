@@ -9,6 +9,94 @@ import os
 @Suite("WebSocket Reconnect Hardening Tests")
 struct WebSocketReconnectHardeningTests {
 
+    @Test("Non-finite reconnect settings become values a timer can schedule")
+    func nonFiniteReconnectSettingsAreClamped() {
+        let infinite = WebSocketConfiguration(
+            reconnectDelay: .infinity,
+            maxReconnectDelay: .infinity,
+            reconnectMaxTotalDuration: .infinity
+        )
+        #expect(infinite.reconnectDelay == .greatestFiniteMagnitude)
+        #expect(infinite.maxReconnectDelay == 0)
+        #expect(infinite.reconnectMaxTotalDuration == 0)
+
+        let undefined = WebSocketConfiguration(
+            reconnectDelay: .nan,
+            maxReconnectDelay: .nan,
+            reconnectMaxTotalDuration: .nan
+        )
+        #expect(undefined.reconnectDelay == 0)
+        #expect(undefined.maxReconnectDelay == 0)
+        #expect(undefined.reconnectMaxTotalDuration == 0)
+    }
+
+    @Test(
+        "An infinite delay cap or reconnect budget still schedules the reconnect",
+        .timeLimit(.minutes(1)),
+        arguments: [false, true]
+    )
+    func infiniteCapOrBudgetStillReconnects(infiniteCap: Bool) async {
+        let clock = TestClock()
+        let registry = WebSocketRuntimeRegistry()
+        let coordinator = WebSocketReconnectCoordinator(
+            configuration: WebSocketConfiguration(
+                reconnectDelay: 0.5,
+                reconnectJitterRatio: 0,
+                maxReconnectDelay: infiniteCap ? .infinity : 0,
+                maxReconnectAttempts: 5,
+                reconnectMaxTotalDuration: infiniteCap ? 0 : .infinity
+            ),
+            runtimeRegistry: registry,
+            clock: clock
+        )
+        let task = WebSocketTask(url: URL(string: "wss://example.invalid/infinite-bound")!)
+        await task.restoreStateForTesting(.disconnected)
+        _ = await task.incrementAttemptedReconnectCount()
+
+        let (started, continuation) = AsyncStream<Void>.makeStream()
+        await coordinator.attemptReconnect(task: task) { _ in continuation.yield() }
+
+        // Before the fix the delay could not be computed, so no timer was
+        // armed and the task stayed `.reconnecting` with nothing to end it.
+        #expect(await clock.waitForWaiters(count: 1))
+        clock.advance(by: .seconds(1))
+        var iterator = started.makeAsyncIterator()
+        #expect(await iterator.next() != nil)
+        await registry.cancelReconnectTask(for: task.id)
+    }
+
+    @Test("An infinite reconnect delay ends when the reconnect window does", .timeLimit(.minutes(1)))
+    func infiniteDelayEndsWithTheReconnectWindow() async {
+        let clock = TestClock()
+        let registry = WebSocketRuntimeRegistry()
+        let coordinator = WebSocketReconnectCoordinator(
+            configuration: WebSocketConfiguration(
+                reconnectDelay: .infinity,
+                reconnectJitterRatio: 0,
+                maxReconnectAttempts: 5,
+                reconnectMaxTotalDuration: 2
+            ),
+            runtimeRegistry: registry,
+            clock: clock
+        )
+        let task = WebSocketTask(url: URL(string: "wss://example.invalid/infinite-delay")!)
+        await task.restoreStateForTesting(.disconnected)
+        _ = await task.incrementAttemptedReconnectCount()
+
+        let (expired, continuation) = AsyncStream<Void>.makeStream()
+        await coordinator.attemptReconnect(
+            task: task,
+            onBudgetExceeded: { _ in continuation.yield() },
+            startConnection: { _ in Issue.record("An infinite delay must not start a connection") }
+        )
+
+        #expect(await clock.waitForWaiters(count: 1))
+        clock.advance(by: .seconds(2))
+        var iterator = expired.makeAsyncIterator()
+        #expect(await iterator.next() != nil)
+        await registry.cancelReconnectTask(for: task.id)
+    }
+
     @Test("Reconnect delay never collapses below the configured floor when count == 0")
     func reconnectDelayClampedAtCountZero() async {
         let clock = TestClock()

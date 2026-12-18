@@ -122,7 +122,9 @@ public struct WebSocketConfiguration: Sendable {
     /// Values lower than `1` are clamped to `1`.
     package let maxMissedPongs: Int
     /// Base reconnect delay in seconds before jitter/backoff is applied.
-    /// Negative values are clamped to `0`.
+    /// Negative values and NaN are clamped to `0`. `.infinity` waits without
+    /// end, so a reconnect then happens only within ``maxReconnectDelay``
+    /// and ends with ``reconnectMaxTotalDuration``, when they are set.
     package let reconnectDelay: TimeInterval
     /// Jitter ratio applied to reconnect delay (`0.0...1.0`).
     /// Values outside the range are clamped.
@@ -132,9 +134,10 @@ public struct WebSocketConfiguration: Sendable {
     /// range derived from the capped base so it never exceeds the ceiling.
     ///
     /// - `> 0`: cap enabled.
-    /// - `<= 0`: cap disabled — the reconnect backoff remains unbounded.
+    /// - `<= 0` or `.infinity`: cap disabled — the reconnect backoff remains
+    ///   unbounded.
     ///
-    /// Negative values are clamped to `0` (cap disabled).
+    /// Negative, infinite and NaN values are clamped to `0` (cap disabled).
     package let maxReconnectDelay: TimeInterval
     /// Number of reconnect retries after the initial connection attempt.
     /// Total connection attempts are `1 + maxReconnectAttempts`.
@@ -148,9 +151,10 @@ public struct WebSocketConfiguration: Sendable {
     /// linearly.
     ///
     /// - `> 0`: budget enforced.
-    /// - `<= 0`: unlimited (default — preserves legacy behaviour).
+    /// - `<= 0` or `.infinity`: unlimited (default — preserves legacy
+    ///   behaviour).
     ///
-    /// Negative values are clamped to `0` (disabled).
+    /// Negative, infinite and NaN values are clamped to `0` (disabled).
     package let reconnectMaxTotalDuration: TimeInterval
     /// How long a connection must stay open before it counts as recovered.
     ///
@@ -372,11 +376,16 @@ public struct WebSocketConfiguration: Sendable {
         self.heartbeatInterval = max(0, heartbeatInterval)
         self.pongTimeout = max(0, pongTimeout)
         self.maxMissedPongs = max(1, maxMissedPongs)
-        self.reconnectDelay = max(0, reconnectDelay)
+        // A reconnect wait must stay schedulable: a timer that cannot be
+        // armed would leave the task `.reconnecting` with nothing to end it.
+        // An infinite delay waits as long as a timer can, and an infinite
+        // cap or total budget is no cap or budget at all.
+        self.reconnectDelay = reconnectDelay.isNaN ? 0 : min(.greatestFiniteMagnitude, max(0, reconnectDelay))
         self.reconnectJitterRatio = min(1.0, max(0.0, reconnectJitterRatio))
-        self.maxReconnectDelay = max(0, maxReconnectDelay)
+        self.maxReconnectDelay = maxReconnectDelay.isFinite ? max(0, maxReconnectDelay) : 0
         self.maxReconnectAttempts = max(0, maxReconnectAttempts)
-        self.reconnectMaxTotalDuration = max(0, reconnectMaxTotalDuration)
+        self.reconnectMaxTotalDuration =
+            reconnectMaxTotalDuration.isFinite ? max(0, reconnectMaxTotalDuration) : 0
         self.reconnectStabilityInterval =
             Self.normalizedStabilityInterval(reconnectStabilityInterval)
         self.allowsCellularAccess = allowsCellularAccess
