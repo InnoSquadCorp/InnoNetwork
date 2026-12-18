@@ -162,10 +162,16 @@ private struct RedirectHopCacheHarness {
 /// one. Every request waits at the origin until the test releases them.
 private actor RedirectingCookieSession: CookieStoreSession {
     private nonisolated let cookieStore = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let statusCode: Int
     private var sentCount = 0
     private var isReleased = false
     private var heldRequests: [CheckedContinuation<Void, Never>] = []
     private var sentCountWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+    /// - Parameter statusCode: The status the redirect target answers with.
+    init(statusCode: Int = 200) {
+        self.statusCode = statusCode
+    }
 
     nonisolated func signIn(as account: String) {
         cookieStore.withLock { $0 = account }
@@ -200,7 +206,7 @@ private actor RedirectingCookieSession: CookieStoreSession {
         guard let finalURL = components.url,
             let response = HTTPURLResponse(
                 url: finalURL,
-                statusCode: 200,
+                statusCode: statusCode,
                 httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/json"]
             )
@@ -308,6 +314,40 @@ struct RedirectHopCookieTests {
 
         #expect(try await first.value == RedirectHopProbeResponse(serial: 1, account: "anonymous"))
         #expect(try await second.value == RedirectHopProbeResponse(serial: 1, account: "anonymous"))
+        #expect(await session.sentRequestCount == 1)
+    }
+
+    @Test("A joined caller that must send its own request is refused while the shared response opened the circuit")
+    func joinedCallerRechecksCircuitBeforeOwnRequest() async throws {
+        let session = RedirectingCookieSession(statusCode: 503)
+        let client = DefaultNetworkClient(
+            configuration: makeTestNetworkConfiguration(
+                baseURL: "https://coalescing-redirect-circuit.example.com/v1",
+                requestCoalescingPolicy: .getOnly,
+                circuitBreakerPolicy: CircuitBreakerPolicy(failureThreshold: 1, windowSize: 1)
+            ),
+            session: session
+        )
+
+        session.signIn(as: "account-a")
+        let first = Task { try await client.request(RedirectHopProbeEndpoint()) }
+        await session.waitForSentRequests(atLeast: 1)
+        let joined = Task { try await client.request(RedirectHopProbeEndpoint()) }
+        await client.waitForCoalescedCallerCount(atLeast: 2)
+        // The 503 opens the circuit before the joined caller learns that the
+        // response, sent with the store's cookies, is not its own.
+        await session.release()
+
+        await #expect(throws: NetworkError.self) { try await first.value }
+        do {
+            _ = try await joined.value
+            Issue.record("the joined caller's own request succeeded")
+        } catch let error as NetworkError {
+            guard case .policyRejected(.circuitOpen) = error else {
+                Issue.record("expected the open circuit to refuse the request, got \(error)")
+                return
+            }
+        }
         #expect(await session.sentRequestCount == 1)
     }
 
