@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DefaultNetworkClient,
   FetchNetworkSession,
@@ -172,6 +172,144 @@ describe("FetchNetworkSession", () => {
     expect(requests[0]?.method).toBe("POST");
     expect(await requests[0]?.text()).toBe("a,b");
     expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
+  it("reads a caller's init exactly as the Request constructor does", async () => {
+    const fetch: FetchFunction = async () => new Response("ok");
+    // Records every member that anything reads from the init, in order.
+    function tracedInit(reads: string[]): RequestInit {
+      return new Proxy<RequestInit>(
+        { method: "POST", body: "a,b", headers: { "Content-Type": "text/csv" } },
+        {
+          get(target, member, receiver) {
+            if (typeof member === "string") {
+              reads.push(member);
+            }
+            return Reflect.get(target, member, receiver);
+          },
+        },
+      );
+    }
+    const constructorReads: string[] = [];
+    new Request("https://api.example.com/v1/users", tracedInit(constructorReads));
+
+    // The constructor reads members this package never names, and each of them once. A session
+    // must neither skip one nor read one again, whether or not it has a default Content-Type to
+    // weigh against the init.
+    for (const defaultHeaders of [{ "Content-Type": "application/json" }, { "X-Client": "test" }]) {
+      const session = new FetchNetworkSession({
+        baseUrl: "https://api.example.com/v1/",
+        defaultHeaders,
+        fetch,
+      });
+      const sessionReads: string[] = [];
+
+      await session.data("users", tracedInit(sessionReads));
+
+      expect(sessionReads).toEqual(constructorReads);
+    }
+  });
+
+  it("sends the body that a changing getter answered the Request constructor", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    let bodyReads = 0;
+    const init: RequestInit = {
+      method: "POST",
+      headers: { "Content-Type": "text/csv" },
+      get body(): string {
+        bodyReads += 1;
+        return bodyReads === 1 ? "first" : `later-${bodyReads}`;
+      },
+    };
+
+    await session.data("users", init);
+
+    expect(bodyReads).toBe(1);
+    expect(await requests[0]?.text()).toBe("first");
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
+  it("accepts a frozen init whose headers are a one-shot iterable", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    function* csvHeaders(): Generator<[string, string]> {
+      yield ["Content-Type", "text/csv"];
+    }
+    const init: RequestInit = { method: "POST", body: "a,b" };
+    Object.assign(init, { headers: csvHeaders() });
+    Object.freeze(init);
+
+    await session.data("users", init);
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(await requests[0]?.text()).toBe("a,b");
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
+  it("serves a Request implementation that copies its init", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    // An instrumented or polyfilled `Request` may copy the init's own members instead of
+    // reading each member from it.
+    class CopyingRequest extends Request {
+      public constructor(input: RequestInfo | URL, init?: RequestInit) {
+        super(input, init === undefined ? undefined : { ...init });
+      }
+    }
+    function* csvHeaders(): Generator<[string, string]> {
+      yield ["Content-Type", "text/csv"];
+    }
+    const csvInit: RequestInit = { method: "POST", body: "a,b" };
+    Object.assign(csvInit, { headers: csvHeaders() });
+
+    vi.stubGlobal("Request", CopyingRequest);
+    try {
+      await session.data("users", csvInit);
+      await session.data("users", { method: "POST", body: "{}" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(await requests[0]?.text()).toBe("a,b");
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+    expect(requests[1]?.method).toBe("POST");
+    expect(await requests[1]?.text()).toBe("{}");
+    expect(requests[1]?.headers.get("Content-Type")).toBe("application/json");
   });
 
   it("requires an explicit all-destinations policy for unscoped default headers", async () => {

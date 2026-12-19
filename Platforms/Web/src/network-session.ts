@@ -123,8 +123,13 @@ export class FetchNetworkSession implements NetworkSession, StreamingNetworkSess
       typeof input === "string" && this.#baseUrl !== undefined
         ? new URL(input, this.#baseUrl)
         : input;
-    const requestInit = withRereadableStringBodyHeaders(init);
-    const request = new Request(resolvedInput, requestInit);
+    // Only a default Content-Type is weighed against what the caller's `init` says, so a session
+    // without one hands `init` to the constructor as it is.
+    const observedInit =
+      isObject(init) && this.#defaultHeaders.has("content-type")
+        ? observeRequestInit(init)
+        : undefined;
+    const request = new Request(resolvedInput, observedInit?.view ?? init);
     if (
       [...this.#defaultHeaders].length === 0 ||
       (this.#defaultHeaderPolicy === "same-origin" &&
@@ -135,7 +140,8 @@ export class FetchNetworkSession implements NetworkSession, StreamingNetworkSess
     }
 
     const headers = new Headers(this.#defaultHeaders);
-    const keepsDefaultContentType = hasImplicitStringBodyType(input, requestInit);
+    const keepsDefaultContentType =
+      observedInit !== undefined && hasImplicitStringBodyType(input, observedInit.read);
     request.headers.forEach((value, name) => {
       if (name === "content-type" && keepsDefaultContentType && headers.has(name)) {
         return;
@@ -290,65 +296,67 @@ function cancelResponseBody(response: Response, reason: string): void {
   });
 }
 
-/**
- * The `RequestInit` members that the `Request` constructor reads besides `headers`.
- *
- * The constructor reads each member through the prototype chain, as for any WebIDL dictionary, so
- * an `init` may provide one through a getter that a spread does not copy.
- */
-const REQUEST_INIT_MEMBERS = [
-  "body",
-  "cache",
-  "credentials",
-  "integrity",
-  "keepalive",
-  "method",
-  "mode",
-  "priority",
-  "redirect",
-  "referrer",
-  "referrerPolicy",
-  "signal",
-  "window",
-] as const satisfies readonly Exclude<keyof RequestInit, "headers">[];
-
-/**
- * Copies a string-body `init` with its caller headers in a `Headers`, which can be read again.
- *
- * `init.headers` may be a one-shot iterable, such as a generator, that the `Request` constructor
- * exhausts; `hasImplicitStringBodyType` reads the same copy afterwards. Only a string body needs
- * that second read, so any other `init`, a `Request` passed as one included, reaches the
- * constructor as it is.
- *
- * The copy keeps every own member, a runtime-specific one included. A standard member that is not
- * an own enumerable property is read from `init` itself, so a getter on its prototype runs on
- * `init` as it would in the constructor.
- */
-function withRereadableStringBodyHeaders(init?: RequestInit): RequestInit | undefined {
-  if (typeof init?.body !== "string" || init.headers === undefined) {
-    return init;
-  }
-  const copy: RequestInit = { ...init };
-  for (const member of REQUEST_INIT_MEMBERS) {
-    copyInheritedMember(init, copy, member);
-  }
-  copy.headers = new Headers(init.headers);
-  return copy;
+function isObject(value: unknown): value is object {
+  return (typeof value === "object" && value !== null) || typeof value === "function";
 }
 
-/** Copies `member` from `source` to `target` unless `target` already has it. */
-function copyInheritedMember<Member extends keyof RequestInit>(
-  source: RequestInit,
-  target: RequestInit,
-  member: Member,
-): void {
-  if (member in target) {
-    return;
-  }
-  const value = source[member];
-  if (value !== undefined) {
-    target[member] = value;
-  }
+/** What the `Request` constructor read from a caller's `init` through its view. */
+interface RequestInitRead {
+  /** The caller's `body` as the constructor last read it, or `undefined` if it read none. */
+  body: RequestInit["body"];
+  /** A copy of the caller's `headers` as the constructor last read them, or `undefined` for none. */
+  headers: Headers | undefined;
+}
+
+/**
+ * Makes a view of a caller's `init` for the `Request` constructor, and records what the
+ * constructor reads from it.
+ *
+ * The session has to know afterwards whether the caller sent a string body and named a
+ * `Content-Type`. Reading `init` a second time for that is not an option: `init.headers` may be a
+ * one-shot iterable, such as a generator, that the constructor exhausts, and any member may be a
+ * getter that answers differently each time. So the constructor's own reads are the only ones.
+ *
+ * The view reads like `init`. Every member, one this module does not know included, comes from
+ * `init` itself when the constructor asks for it, so a getter runs once, in the constructor's
+ * order, and on `init` rather than on the view. The one difference is `headers`: the view answers
+ * with a `Headers` copy, which the session can read again.
+ */
+function observeRequestInit(init: RequestInit): {
+  readonly view: RequestInit;
+  readonly read: RequestInitRead;
+} {
+  const read: RequestInitRead = { body: undefined, headers: undefined };
+  let copiedHeaders: RequestInit["headers"];
+  // The target is an empty object that inherits from `init`, not `init` itself: a proxy must
+  // report the value its own target has for a frozen property, and the view reports a copy of
+  // `init.headers`. The other two traps keep the view's own keys those of `init`, for a `Request`
+  // implementation that copies its `init` instead of reading members from it.
+  const view = new Proxy<RequestInit>(Object.create(init), {
+    get(_target, member) {
+      if (member === "body") {
+        read.body = init.body;
+        return read.body;
+      }
+      if (member === "headers") {
+        const headers = init.headers;
+        if (headers !== copiedHeaders) {
+          copiedHeaders = headers;
+          // Anything but an object is no `HeadersInit`; the constructor rejects it itself.
+          read.headers = isObject(headers) ? new Headers(headers) : undefined;
+        }
+        return read.headers ?? headers;
+      }
+      return Reflect.get(init, member, init);
+    },
+    ownKeys: () => Reflect.ownKeys(init),
+    getOwnPropertyDescriptor(_target, member) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(init, member);
+      // A proxy may report a property that its target lacks only as configurable.
+      return descriptor === undefined ? undefined : { ...descriptor, configurable: true };
+    },
+  });
+  return { view, read };
 }
 
 /**
@@ -359,18 +367,13 @@ function copyInheritedMember<Member extends keyof RequestInit>(
  * A type the caller names, and the type a `FormData`, `URLSearchParams` or typed `Blob` body
  * carries, still override the default.
  */
-function hasImplicitStringBodyType(input: NetworkInput, init?: RequestInit): boolean {
-  if (typeof init?.body !== "string") {
+function hasImplicitStringBodyType(input: NetworkInput, read: RequestInitRead): boolean {
+  if (typeof read.body !== "string") {
     return false;
   }
   // The constructor reads headers from `init.headers` when present, otherwise from a `Request`
   // input, and adds the body's type only when neither names one.
-  const callerHeaders =
-    init.headers !== undefined
-      ? new Headers(init.headers)
-      : input instanceof Request
-        ? input.headers
-        : undefined;
+  const callerHeaders = read.headers ?? (input instanceof Request ? input.headers : undefined);
   return callerHeaders?.has("content-type") !== true;
 }
 
