@@ -43,9 +43,12 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         /// Attempts that ``reserveAttempt(taskID:taskIdentifier:)`` moved to
         /// `.reserved` and that the watchdog has not yet committed or
         /// released. Such a reservation commits only while the attempt is
-        /// still `.reserved`: once its completion stages, a journal closes it
-        /// or another command's claim closes it, that outcome or command owns
-        /// the attempt.
+        /// still `.reserved`: once its completion stages, a journal closes
+        /// it, another command's claim closes it or its delivered completion
+        /// retires it, that outcome or command owns the attempt. The entry
+        /// itself stays until the watchdog commits or releases, so the gate
+        /// can still tell such an attempt from one that was closed before it
+        /// was reserved, and no other sweep reserves it meanwhile.
         var heldReservations = Set<AttemptKey>()
         var journaledTaskIDs = Set<String>()
         /// Once a destructive lifecycle wins, previously unknown attempts for
@@ -194,10 +197,11 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     /// journal or another command's claim has closed the reserved attempt.
     ///
     /// - Returns: `false` when a journal owns the task, a completion is
-    ///   being staged, or another sweep holds the reservation. `true`
-    ///   otherwise, including for an attempt whose admission is already
-    ///   closed and that has nothing left to protect; the caller must then
-    ///   either commit or release.
+    ///   being staged, or another sweep holds the reservation, also after
+    ///   the attempt it reserved was closed or retired. `true` otherwise,
+    ///   including for an attempt whose admission is already closed and that
+    ///   has nothing left to protect; the caller must then either commit or
+    ///   release.
     package func reserveAttempt(taskID: String, taskIdentifier: Int) -> Bool {
         state.withLock { state in
             guard !state.journaledTaskIDs.contains(taskID),
@@ -206,6 +210,10 @@ package final class DownloadCompletionAdmissionGate: Sendable {
                 return false
             }
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
+            // A sweep that took over a held reservation would release it, and
+            // the sweep that made it would then commit an attempt that no
+            // longer looks reserved.
+            guard !state.heldReservations.contains(key) else { return false }
             switch state[phase: key] {
             case .some(.reserved):
                 return false
@@ -231,11 +239,11 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     ///
     /// - Returns: `false`, changing nothing, when a journal owns the task, a
     ///   completion is being staged, or the reserved attempt left the
-    ///   reservation: its completion staged, a journal or another command's
-    ///   claim closed it, or its admission was opened again. The caller then
-    ///   releases the reservation and does not cancel. An attempt whose
-    ///   admission was already closed when it was reserved commits, as it has
-    ///   nothing left to protect.
+    ///   reservation: its completion staged or was discarded, a journal or
+    ///   another command's claim closed it, or its admission was opened
+    ///   again. The caller then releases the reservation and does not cancel.
+    ///   An attempt whose admission was already closed when it was reserved
+    ///   commits, as it has nothing left to protect.
     package func commitReservation(taskID: String, taskIdentifier: Int) -> Bool {
         state.withLock { state in
             guard !state.journaledTaskIDs.contains(taskID),
@@ -374,16 +382,21 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     ///
     /// URLSession delivers one completion per attempt, so an attempt that
     /// delivered has nothing left to admit or refuse, whether it is closed,
-    /// still open or reserved by the watchdog; a reservation ends with it
-    /// and can no longer commit. Only that attempt goes: a stage in
-    /// progress, the task's journal, its other attempts and its refusal of
-    /// unknown attempts are kept.
+    /// still open or reserved by the watchdog. Only that attempt goes: a
+    /// stage in progress, the task's journal, its other attempts and its
+    /// refusal of unknown attempts are kept.
+    ///
+    /// A reservation the watchdog holds on the attempt stays held. The
+    /// delivered completion owns the attempt now, so the reservation can no
+    /// longer commit, and ``commitReservation(taskID:taskIdentifier:)`` tells
+    /// that only from the entry: without it, an attempt missing from a task
+    /// that refuses unknown attempts reads as one that was closed before it
+    /// was reserved, which commits. The watchdog's release drops the entry.
     package func retireDeliveredAttempt(taskID: String, taskIdentifier: Int) {
         state.withLock { state in
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
             guard let phase = state[phase: key], phase != .staging else { return }
             state[phase: key] = nil
-            state.heldReservations.remove(key)
         }
     }
 

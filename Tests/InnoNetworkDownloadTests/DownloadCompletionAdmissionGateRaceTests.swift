@@ -350,4 +350,59 @@ struct DownloadCompletionAdmissionGateRaceTests {
         gate.retireDeliveredAttempt(taskID: other, taskIdentifier: 9)
         #expect(gate.beginStaging(taskID: other, taskIdentifier: 10))
     }
+
+    @Test("A reservation retired with its attempt cannot commit on a task that refuses unknown attempts")
+    func retiredReservationCannotCommit() async {
+        let gate = DownloadCompletionAdmissionGate()
+        // An earlier command closed the task's unknown attempts, a later
+        // start opened this one, and the watchdog reserved it.
+        let reopened = "retire-reserved-after-claim-\(UUID().uuidString)"
+        #expect(await gate.claimDestructiveLifecycle(taskID: reopened))
+        gate.openAttempt(taskID: reopened, taskIdentifier: 7)
+        #expect(gate.reserveAttempt(taskID: reopened, taskIdentifier: 7))
+        gate.retireDeliveredAttempt(taskID: reopened, taskIdentifier: 7)
+        // The attempt is gone, and a missing attempt of such a task reads as
+        // one closed before it was reserved, which commits. The reservation
+        // still held tells the two apart.
+        #expect(gate.commitReservation(taskID: reopened, taskIdentifier: 7) == false)
+        gate.releaseReservation(taskID: reopened, taskIdentifier: 7)
+
+        // A command's claim closed the reserved attempt before it delivered.
+        let claimed = "retire-reserved-then-claimed-\(UUID().uuidString)"
+        gate.openAttempt(taskID: claimed, taskIdentifier: 8)
+        #expect(gate.reserveAttempt(taskID: claimed, taskIdentifier: 8))
+        #expect(await gate.claimDestructiveLifecycle(taskID: claimed))
+        gate.retireDeliveredAttempt(taskID: claimed, taskIdentifier: 8)
+        #expect(gate.commitReservation(taskID: claimed, taskIdentifier: 8) == false)
+        gate.releaseReservation(taskID: claimed, taskIdentifier: 8)
+
+        // The release ended the reservation. A later sweep finds an attempt
+        // that has nothing left to protect, and commits.
+        #expect(gate.reserveAttempt(taskID: claimed, taskIdentifier: 8))
+        #expect(gate.commitReservation(taskID: claimed, taskIdentifier: 8))
+    }
+
+    @Test("A held reservation refuses another sweep after its attempt was closed or retired")
+    func heldReservationRefusesAnotherSweep() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let closed = "reserve-held-closed-\(UUID().uuidString)"
+        gate.openAttempt(taskID: closed, taskIdentifier: 7)
+        #expect(gate.reserveAttempt(taskID: closed, taskIdentifier: 7))
+        #expect(await gate.claimDestructiveLifecycle(taskID: closed))
+        // The closed attempt alone would let another sweep reserve it and
+        // then release it, and the first sweep would commit an attempt that
+        // the command's claim owns.
+        #expect(gate.reserveAttempt(taskID: closed, taskIdentifier: 7) == false)
+        #expect(gate.commitReservation(taskID: closed, taskIdentifier: 7) == false)
+        gate.releaseReservation(taskID: closed, taskIdentifier: 7)
+
+        let retired = "reserve-held-retired-\(UUID().uuidString)"
+        #expect(await gate.claimDestructiveLifecycle(taskID: retired))
+        gate.openAttempt(taskID: retired, taskIdentifier: 8)
+        #expect(gate.reserveAttempt(taskID: retired, taskIdentifier: 8))
+        gate.retireDeliveredAttempt(taskID: retired, taskIdentifier: 8)
+        #expect(gate.reserveAttempt(taskID: retired, taskIdentifier: 8) == false)
+        #expect(gate.commitReservation(taskID: retired, taskIdentifier: 8) == false)
+        gate.releaseReservation(taskID: retired, taskIdentifier: 8)
+    }
 }
