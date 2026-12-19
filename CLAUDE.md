@@ -156,14 +156,14 @@ bash Scripts/check_api_breaking_changes.sh
 - `Resources/en.lproj/Localizable.strings` — 사용자 향 에러 메시지
 
 ### Sources/InnoNetworkAuthAWS
-- `AWSSigV4Interceptor.swift` — AWS Signature Version 4 요청 서명
-- `AWSCredentials.swift` / `AWSServiceRegion.swift` — 자격 증명과 서비스·리전 계약
+- `AWSSigV4Interceptor.swift` — AWS Signature Version 4 요청 서명 (자격 증명·리전·서비스는 이 타입의 init 인자이며 별도 파일 없음)
 
 ### Sources/InnoNetworkDownload
 - `DownloadManager.swift` — 메인 actor (async callbacks + AsyncSequence)
 - `DownloadTask.swift` — actor 기반 개별 작업
 - `DownloadLifecycleReducer.swift` — 상태 머신 (illegal transition reject)
-- `DownloadTaskPersistence.swift` — 디스크 영속 (flock + append-log + atomic write)
+- `DownloadTaskPersistence.swift` — 영속 계약 actor (레코드 모델 + lifecycle 전이)
+- `DownloadTaskStore.swift` / `AppendLogDownloadTaskStore*.swift` — 저장소 프로토콜과 디스크 구현 (flock + append-log + checkpoint)
 - `DownloadTransferCoordinator.swift` / `DownloadRestoreCoordinator.swift` / `DownloadFailureCoordinator.swift` — 책임 분리
 - `DownloadSessionDelegate.swift` — `URLSessionDelegate` bridge
 - `DownloadRuntimeRegistry.swift` — in-memory task ↔ identifier 매핑
