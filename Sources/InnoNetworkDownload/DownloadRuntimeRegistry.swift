@@ -77,7 +77,13 @@ package actor DownloadRuntimeRegistry {
     private var _onCompleted: (@Sendable (DownloadTask, URL) async -> Void)?
     private var _onFailed: (@Sendable (DownloadTask, DownloadError) async -> Void)?
 
-    package init() {}
+    /// The manager's completion admission, told about tasks that leave for
+    /// good. `nil` for a registry used without one.
+    private let completionAdmissionGate: DownloadCompletionAdmissionGate?
+
+    package init(completionAdmissionGate: DownloadCompletionAdmissionGate? = nil) {
+        self.completionAdmissionGate = completionAdmissionGate
+    }
 
     package func setOnProgress(_ callback: (@Sendable (DownloadTask, DownloadProgress) async -> Void)?) {
         _onProgress = callback
@@ -180,10 +186,23 @@ package actor DownloadRuntimeRegistry {
         return true
     }
 
-    package func remove(_ task: DownloadTask) {
-        guard let registered = tasks[task.id], registered === task else { return }
-        tasks.removeValue(forKey: task.id)
-        taskIdToTag.removeValue(forKey: task.id)
+    package func remove(_ task: DownloadTask) async {
+        if let registered = tasks[task.id] {
+            guard registered === task else { return }
+            tasks.removeValue(forKey: task.id)
+            taskIdToTag.removeValue(forKey: task.id)
+        } else {
+            // A failure unregisters its task, so the cancellation that later
+            // ends its retry finds it unregistered.
+            guard completionAdmissionGate != nil, await owns(task) else { return }
+        }
+        // A task that never runs again — completed, cancelled, or failed with
+        // its retry ended by a cancellation — drops its completion admission;
+        // a long-lived manager would otherwise keep it for every task it ran.
+        // A failed task that `retry(_:)` may restart keeps it.
+        guard let completionAdmissionGate else { return }
+        guard await task.isRetired, tasks[task.id] == nil else { return }
+        completionAdmissionGate.forget(taskID: task.id)
     }
 
     package func tasks(matching tag: CancellationTag) -> [DownloadTask] {

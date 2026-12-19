@@ -221,7 +221,10 @@ Related changes:
   classify, and for a `304` that cannot be reconciled with the stored response
   (domain `InnoNetwork.ResponseCache`, code `304`), which carries the stored
   response. 7.0 removes that stored entry before reporting the error, so a
-  replay is unconditional and receives a full response.
+  replay is unconditional and receives a full response. A `304` that arrives
+  after its stored entry was removed or replaced is not such a failure: the
+  request receives the response it validated, and the cache is left as it
+  is. 6.x reported it as this error.
 
 ## Retry and circuit-breaker classification
 
@@ -248,7 +251,10 @@ network. It now applies only after `.reachability` — including the new
 handshakes and `DownloadRetryPack`, where the option is on by default, use the
 same connectivity table. `URLError.cannotConnectToHost` is a connection
 timeout, not a connectivity failure, so a request or download retry after it
-goes straight to backoff.
+goes straight to backoff. The wait starts from the network path at the
+failure rather than the one the request started on, so a path that went down
+while the request ran is not taken for the change it waits for, and a retry
+goes ahead at once when the path has already moved to a working one.
 
 `501 Not Implemented`, `505 HTTP Version Not Supported`, `506 Variant Also
 Negotiates`, `508 Loop Detected`, `510 Not Extended` and `511 Network
@@ -435,8 +441,10 @@ ended on a status.
   launch no longer completes a cancelled download. Moving the file still needs
   free space for one copy of it.
 - **`retry(_:)` acts only on a failed task.** It does nothing for a task that
-  has not failed, and a second `retry(_:)` of the same task waits for the
-  first and then retries only if the task is still failed.
+  has not failed. A second `retry(_:)` of the same task waits until the first
+  restarts the task or gives up, and then retries only if the task is still
+  failed, so a retry asked for from a failure callback never waits for a retry
+  that is delivering that callback's successor states.
 - **The inactivity watchdog ignores app suspension.**
   `DownloadTransferPack(taskInactivityTimeout:)` no longer counts the time by
   which a suspension of the app delayed its checks, and its first check after
@@ -627,9 +635,10 @@ setting that restores the old behavior, where one exists.
   `.reachability`, including `.cellularDataUnavailable`, or an offline
   `.configuration`, for buffered requests, stream handshakes and downloads
   (`DownloadRetryPack`, on by default). A retry after a `503`, a timeout or
-  `URLError.cannotConnectToHost` goes straight to backoff. *Affected:* apps
-  that relied on the wait to space out retries after server errors or
-  timeouts. *Keep 6.x:* not configurable; lengthen the backoff with
+  `URLError.cannotConnectToHost` goes straight to backoff. The wait starts
+  from the network path at the failure. *Affected:* apps that relied on the
+  wait to space out retries after server errors or timeouts. *Keep 6.x:* not
+  configurable; lengthen the backoff with
   `ExponentialBackoffRetryPolicy(retryDelay:maxDelay:)` or
   `DownloadRetryPack(retryDelay:maxRetryDelay:)`.
 - [ ] **Session refresh failures.** A refresh that shows the session cannot be
@@ -831,7 +840,9 @@ setting that restores the old behavior, where one exists.
   response cache keys the entry by a SHA-256 fingerprint of those cookies and
   stores a response only while the store still adds the same cookies. 6.x
   left them out of the key, so after an account switch the next account could
-  be served the previous account's cached response. A request that sets its
+  be served the previous account's cached response. A response to a request
+  redirected to another origin or path is stored only when the store adds the
+  same cookies for the final URL. A request that sets its
   own `Cookie` header gets no cookies from the store and is keyed by that
   header alone, as in 6.x. An endpoint whose cookies change on every
   response, such as a rolling session cookie, now rarely hits the cache, and
@@ -851,7 +862,9 @@ setting that restores the old behavior, where one exists.
   its cookie store. 6.x left them out, so a request made after an account
   switch could join a transport sent with the previous account's cookies and
   receive that account's response. Requests keyed with different
-  cookie-store cookies now each send their own transport. The key reads the
+  cookie-store cookies now each send their own transport, and a transport
+  redirected to another origin or path for which the store holds other
+  cookies answers only the request that started it. The key reads the
   store when a request is keyed, not when its transport is sent: if the
   account switches while a transport waits for rate limiting or admission,
   every request that joined it receives the new account's response, and
@@ -863,9 +876,8 @@ setting that restores the old behavior, where one exists.
   of the key, so do it only when every coalesced caller shares one identity.
 - [ ] **A finished WebSocket task replays its outcome.** `events(for:)` on a
   task that has already disconnected or failed yields `.disconnected(_:)` or
-  `.error(_:)` once and finishes, and `addEventListener(for:listener:)`
-  delivers that event once. 6.x returned an empty stream and delivered
-  nothing. A URL rejected by admission inside `connect(url:subprotocols:)` now
+  `.error(_:)` once and finishes. 6.x returned an empty stream. A URL
+  rejected by admission inside `connect(url:subprotocols:)` now
   also reaches the error handler. A consumer that was attached when the task
   ended still receives the outcome once. *Affected:* code that subscribes after
   a task ended and treats an empty stream as "nothing happened". *Keep 6.x:*
@@ -899,6 +911,24 @@ setting that restores the old behavior, where one exists.
   delimiters are unchanged. *Affected:* servers or tests that compare the
   header text exactly. *Keep 6.x:* choose a boundary without those
   characters.
+- [ ] **A multipart file that changes while it is encoded fails the
+  request.** A file part whose file is longer or shorter when it is read than
+  when its `Content-Length` was written throws
+  `NetworkError.configuration(reason: .invalidRequest(_:))`. 6.x sent a part
+  whose length did not match its header. *Affected:* uploads of files that
+  are still being written. *Keep 6.x:* not configurable; upload a finished
+  copy.
+- [ ] **An SSE `retry:` hint is capped.** A `retry:` field sets the
+  reconnect delay up to 60 seconds, or up to the policy's `retryDelay` when
+  that is longer. 6.x waited as long as the server asked, without end when no
+  total timeout was set. *Affected:* servers that ask for longer pauses.
+  *Keep 6.x:* not configurable; a longer `retryDelay` allows a longer hint.
+- [ ] **A slow consumer does not end a stream through its idle timeout.**
+  While a delivery waits for the consumer under backpressure, the idle timeout
+  does not run, and it starts over once the consumer takes the event. 6.x
+  counted the consumer's time as server silence. *Affected:* code that relied
+  on the idle timeout to end a stream whose consumer fell behind. *Keep 6.x:*
+  not configurable; bound the consumer's own work instead.
 
 ## A complete 7.0 call site
 

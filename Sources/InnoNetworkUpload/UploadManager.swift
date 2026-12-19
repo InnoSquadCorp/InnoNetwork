@@ -21,7 +21,9 @@ public actor UploadManager {
     private let invalidationBarrier = UploadInvalidationBarrier()
     private let invalidationTimeout: Duration
     private let startPreparationHook: (@Sendable (String) async -> Void)?
+    private let startCommitHook: (@Sendable (String) async -> Void)?
     private let adoptionPreparationHook: (@Sendable (String) async -> Void)?
+    private let terminalRecordHook: (@Sendable (String) async -> Void)?
     private let terminalPublicationHook: (@Sendable () async -> Void)?
     private nonisolated let consumerTask =
         OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
@@ -92,7 +94,9 @@ public actor UploadManager {
         self.backgroundCompletionStore = UploadBackgroundCompletionStore()
         self.invalidationTimeout = .seconds(5)
         self.startPreparationHook = nil
+        self.startCommitHook = nil
         self.adoptionPreparationHook = nil
+        self.terminalRecordHook = nil
         self.terminalPublicationHook = nil
         self.eventHub = TaskEventHub(
             policy: configuration.eventDeliveryPolicy,
@@ -117,7 +121,9 @@ public actor UploadManager {
         backgroundCompletionStore: UploadBackgroundCompletionStore = UploadBackgroundCompletionStore(),
         invalidationTimeout: Duration = .seconds(5),
         startPreparationHook: (@Sendable (String) async -> Void)? = nil,
+        startCommitHook: (@Sendable (String) async -> Void)? = nil,
         adoptionPreparationHook: (@Sendable (String) async -> Void)? = nil,
+        terminalRecordHook: (@Sendable (String) async -> Void)? = nil,
         terminalPublicationHook: (@Sendable () async -> Void)? = nil
     ) {
         self.configuration = configuration
@@ -127,7 +133,9 @@ public actor UploadManager {
         self.backgroundCompletionStore = backgroundCompletionStore
         self.invalidationTimeout = invalidationTimeout
         self.startPreparationHook = startPreparationHook
+        self.startCommitHook = startCommitHook
         self.adoptionPreparationHook = adoptionPreparationHook
+        self.terminalRecordHook = terminalRecordHook
         self.terminalPublicationHook = terminalPublicationHook
         self.eventHub = TaskEventHub(
             policy: configuration.eventDeliveryPolicy,
@@ -213,21 +221,21 @@ public actor UploadManager {
         uploadTasks[task.id] = urlTask
         logicalIDsBySystemIdentifier[urlTask.taskIdentifier] = task.id
         responseBodies[urlTask.taskIdentifier] = Data()
+        await startCommitHook?(task.id)
 
+        // `allTasks()` lists the task from here on, so `cancel(_:)` or
+        // `shutdown()` can end it before it starts. Its own error says which.
         guard await task.begin() else {
             urlTask.cancel()
-            removeRuntime(for: task.id)
-            tasks.removeValue(forKey: task.id)
-            idempotencyKeys.removeValue(forKey: task.id)
-            await eventHub.publishTerminalAndFinish(.failed(.managerShutdown), for: task.id)
-            throw .managerShutdown
+            let error = (await task.error) ?? .managerShutdown
+            discardUnstartedTask(task.id)
+            await eventHub.publishTerminalAndFinish(.failed(error), for: task.id)
+            throw error
         }
         if Task.isCancelled {
             urlTask.cancel()
             await task.fail(with: .cancelled)
-            removeRuntime(for: task.id)
-            tasks.removeValue(forKey: task.id)
-            idempotencyKeys.removeValue(forKey: task.id)
+            discardUnstartedTask(task.id)
             await eventHub.publishTerminalAndFinish(.failed(.cancelled), for: task.id)
             throw .cancelled
         }
@@ -876,6 +884,7 @@ public actor UploadManager {
         guard beginTerminalTransition(of: task.id) else { return }
         defer { finishTerminalTransition(of: task.id) }
         guard await task.fail(with: error, receipt: receipt) else { return }
+        await terminalRecordHook?(task.id)
         recordTerminal(task.id)
         removeRuntime(for: task.id)
         await eventHub.publishTerminalAndFinish(.failed(error), for: task.id)
@@ -971,6 +980,10 @@ public actor UploadManager {
 
     private func recordTerminal(_ logicalID: String) {
         adoptingTaskIDs.remove(logicalID)
+        // The record comes after the task's own terminal transition. A start
+        // that failed meanwhile may have discarded the task, and history
+        // lists only tasks still held.
+        guard tasks[logicalID] != nil else { return }
         terminalTaskOrder.removeAll { $0 == logicalID }
         terminalTaskOrder.append(logicalID)
         guard let maximum = configuration.resourcePolicy.maximumRetainedTerminalTasks else { return }
@@ -980,6 +993,18 @@ public actor UploadManager {
             idempotencyKeys.removeValue(forKey: evicted)
             restoredTaskIDs.remove(evicted)
         }
+    }
+
+    /// Drops a task whose start failed after it was committed. `allTasks()`
+    /// already lists it, so a concurrent ``cancel(_:)`` may record it as
+    /// terminal. A record made before goes with it, and `recordTerminal`
+    /// makes none after; either would leave the task counted as terminal
+    /// history that no longer exists.
+    private func discardUnstartedTask(_ logicalID: String) {
+        removeRuntime(for: logicalID)
+        tasks.removeValue(forKey: logicalID)
+        idempotencyKeys.removeValue(forKey: logicalID)
+        terminalTaskOrder.removeAll { $0 == logicalID }
     }
 
     private func removeRuntime(for logicalID: String) {

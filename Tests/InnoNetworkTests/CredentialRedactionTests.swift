@@ -87,4 +87,35 @@ struct CredentialRedactionTests {
         )
         #expect(url.absoluteString == "https://api.example.com/users/1")
     }
+
+    @Test("Redacting a query credential keeps every other item exactly as sent")
+    func queryCredentialRedactionKeepsOtherItemsEncoded() throws {
+        var redaction = CredentialRedaction()
+        redaction.queryItems = ["api_key"]
+        let url = try #require(URL(string: "https://api.example.com/v1/search?q=a%2Bb&tag=c+d&api_key=s3cret"))
+        let response = try #require(
+            HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
+        )
+
+        let redacted = try redaction.response(response)
+
+        #expect(
+            redacted.url?.absoluteString
+                == "https://api.example.com/v1/search?q=a%2Bb&tag=c+d&api_key=%3Credacted%3E"
+        )
+    }
+
+    @Test("A response URL without a query credential is left as it is")
+    func urlWithoutQueryCredentialIsUnchanged() throws {
+        var redaction = CredentialRedaction()
+        redaction.queryItems = ["api_key"]
+        let url = try #require(URL(string: "https://api.example.com/v1/search?q=a%2Bb&empty"))
+        let response = try #require(
+            HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
+        )
+
+        let redacted = try redaction.response(response)
+
+        #expect(redacted.url == url)
+    }
 }

@@ -77,8 +77,10 @@ your own — sends an unconditional request and receives a full response. The
 failure is transient. The circuit breaker does not count it, because the `304`
 was already recorded as a successful exchange. A background
 stale-while-revalidate refresh follows the same rule. A `304` that arrives
-after the entry was removed or replaced by another request fails the same way
-but removes nothing.
+after the entry was removed or replaced by another request still validates the
+stored response the request was built from, so it answers the request with
+that response, but leaves the cache as it is: a removed entry stays removed and
+a newer one is kept.
 
 GET responses with RFC-cacheable whole-response status codes (`200`, `203`,
 `204`, `300`, `301`, `308`, `404`, `405`, `410`, `414`, and `501`) are eligible
@@ -99,7 +101,11 @@ store still adds those cookies when the response is stored, so after an
 account switch the next request goes to the origin, and a response that the
 origin answered for other cookies — a background refresh sent after the
 switch, for example — is not stored under the earlier key. An endpoint whose
-cookies change on every response therefore rarely hits the cache. The check
+cookies change on every response therefore rarely hits the cache. URLSession
+adds the store's cookies to every redirect hop as well, so a response to a
+request redirected to another origin or path is stored only when the store
+adds the same cookies for the final URL as for the request's URL; a hop in
+between is not checked. The check
 reads the cookie store, not the cookies that URLSession sent: if the store
 switches to other cookies and back while a request is in flight, that
 request's response can still be stored under the earlier key.
@@ -173,11 +179,12 @@ headers and require those values to match on later lookup.
 A `304 Not Modified` reply confirms freshness of the stored representation, but
 its own `Vary` header describes the variant the origin would have served on a
 full `200`. When the 304 carries a `Vary` value that differs from the snapshot
-captured when the entry was stored, InnoNetwork preserves the existing entry
-verbatim and only refreshes its `storedAt` timestamp instead of rewriting the
-entry under the new vary dimension. This keeps the stored representation
-addressable through its original vary signature; later 200 responses with the
-revised `Vary` are stored as new entries through the normal write path.
+captured when the entry was stored, the request still receives the validated
+stored representation, but InnoNetwork removes the entry instead of refreshing
+it: the stored representation was selected under the old vary dimension, and a
+revised `no-store` must not leave it behind. The next request goes to the
+origin, and its `200` is stored under the revised `Vary` through the normal
+write path.
 
 Request coalescing can be enabled separately with ``RequestCoalescingPolicy``:
 
@@ -192,16 +199,19 @@ let client = DefaultNetworkClient(
 
 Coalescing shares one raw transport result among identical in-flight requests;
 each waiter still decodes independently. Non-`GET` methods are excluded by the
-default `.getOnly` policy. Requests are identical only when the session's
-cookie store held the same cookies when they were keyed, so a request made
-after an account switch does not join a transport keyed under the previous
-account. Like the store check above, the key reads the cookie store, not the
-cookies that URLSession sends, and a transport can wait for rate limiting or
-admission before it is sent. If the account switches during that wait, the
-transport goes out with the new account's cookies and every request that
-joined it receives that response; after a switch back, a request keyed under
-the first account can still join it. Give each account its own client and
-cookie store to rule this out.
+default `.getOnly` policy. Requests are identical only when the session's cookie
+store held the same cookies when they were keyed, so a request made after an
+account switch does not join a transport keyed under the previous account. A
+transport redirected to another origin or path for which the store holds other
+cookies than its key answers only the request that started it, and every request
+that joined it sends its own, unless `Cookie` is listed in
+``RequestCoalescingPolicy/excludedHeaderNames``. Like the store check above, the
+key reads the cookie store, not the cookies that URLSession sends, and a
+transport can wait for rate limiting or admission before it is sent. If the
+account switches during that wait, the transport goes out with the new account's
+cookies and every request that joined it receives that response; after a switch
+back, a request keyed under the first account can still join it. Give each
+account its own client and cookie store to rule this out.
 
 Use ``CircuitBreakerPolicy`` when repeated per-host failures should short-circuit
 before transport:

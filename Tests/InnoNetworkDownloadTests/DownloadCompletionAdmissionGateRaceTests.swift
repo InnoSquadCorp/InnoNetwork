@@ -252,4 +252,69 @@ struct DownloadCompletionAdmissionGateRaceTests {
         gate.finishStaging(taskID: taskID, taskIdentifier: 7, journaled: true)
         #expect(gate.reserveAttempt(taskID: taskID, taskIdentifier: 7) == false)
     }
+
+    @Test("Forgetting a task drops its admission state unless a stage, journal or claim still needs it")
+    func forgettingDropsOnlyIdleState() async {
+        let gate = DownloadCompletionAdmissionGate()
+        let retired = "forget-retired-\(UUID().uuidString)"
+        let other = "forget-other-\(UUID().uuidString)"
+        for taskID in [retired, other] {
+            gate.openAttempt(taskID: taskID, taskIdentifier: 7)
+            #expect(await gate.claimDestructiveLifecycle(taskID: taskID))
+        }
+        gate.forget(taskID: retired)
+        #expect(gate.tracksAdmission(taskID: retired) == false)
+        // The other task still refuses its retired attempt.
+        #expect(gate.tracksAdmission(taskID: other))
+        #expect(gate.beginStaging(taskID: other, taskIdentifier: 7) == false)
+
+        // A completion being staged keeps the task, and so does its journal.
+        let staging = "forget-staging-\(UUID().uuidString)"
+        gate.openAttempt(taskID: staging, taskIdentifier: 8)
+        #expect(gate.beginStaging(taskID: staging, taskIdentifier: 8))
+        gate.forget(taskID: staging)
+        #expect(gate.tracksAdmission(taskID: staging))
+        gate.finishStaging(taskID: staging, taskIdentifier: 8, journaled: true)
+        gate.forget(taskID: staging)
+        #expect(gate.tracksAdmission(taskID: staging))
+        gate.release(taskID: staging)
+        gate.forget(taskID: staging)
+        #expect(gate.tracksAdmission(taskID: staging) == false)
+    }
+
+    @Test("Retiring a delivered attempt drops that closed attempt and nothing else")
+    func retiringDeliveredAttemptDropsOnlyThatAttempt() async {
+        let gate = DownloadCompletionAdmissionGate()
+        // A late completion of a forgotten task is recorded again when it is
+        // admitted, and retiring the attempt clears that record.
+        let forgotten = "retire-forgotten-\(UUID().uuidString)"
+        gate.openAttempt(taskID: forgotten, taskIdentifier: 7)
+        #expect(await gate.claimDestructiveLifecycle(taskID: forgotten))
+        gate.forget(taskID: forgotten)
+        #expect(gate.beginStaging(taskID: forgotten, taskIdentifier: 7))
+        gate.finishStaging(taskID: forgotten, taskIdentifier: 7, journaled: true)
+        gate.release(taskID: forgotten)
+        #expect(gate.tracksAdmission(taskID: forgotten))
+        gate.retireDeliveredAttempt(taskID: forgotten, taskIdentifier: 7)
+        #expect(gate.tracksAdmission(taskID: forgotten) == false)
+
+        // A task the gate still tracks keeps refusing unknown attempts and
+        // keeps its other attempts.
+        let tracked = "retire-tracked-\(UUID().uuidString)"
+        gate.openAttempt(taskID: tracked, taskIdentifier: 7)
+        gate.openAttempt(taskID: tracked, taskIdentifier: 8)
+        #expect(await gate.claimDestructiveLifecycle(taskID: tracked))
+        gate.retireDeliveredAttempt(taskID: tracked, taskIdentifier: 7)
+        #expect(gate.tracksAdmission(taskID: tracked))
+        #expect(gate.beginStaging(taskID: tracked, taskIdentifier: 7) == false)
+        #expect(gate.beginStaging(taskID: tracked, taskIdentifier: 8) == false)
+
+        // A stage in progress stays, so finishing it still records its journal.
+        let staging = "retire-staging-\(UUID().uuidString)"
+        gate.openAttempt(taskID: staging, taskIdentifier: 9)
+        #expect(gate.beginStaging(taskID: staging, taskIdentifier: 9))
+        gate.retireDeliveredAttempt(taskID: staging, taskIdentifier: 9)
+        gate.finishStaging(taskID: staging, taskIdentifier: 9, journaled: true)
+        #expect(gate.beginStaging(taskID: staging, taskIdentifier: 10) == false)
+    }
 }

@@ -622,6 +622,61 @@ struct DownloadCompletionStagerTests {
         await harness.manager.cancel(task)
         await harness.manager.shutdown()
     }
+
+    @Test("A late completion of a cancelled task leaves neither its file nor admission state")
+    func lateCompletionOfForgottenTaskLeavesNoAdmission() async throws {
+        let fileManager = FileManager.default
+        let rootURL = fileManager.temporaryDirectory.appendingPathComponent(
+            "InnoNetworkLateCompletion-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        defer { try? fileManager.removeItem(at: rootURL) }
+        let harness = try StubDownloadHarness(
+            maxRetryCount: 0,
+            maxTotalRetries: 0,
+            label: "late-completion",
+            persistenceBaseDirectoryURL: rootURL
+        )
+        let task = await harness.startDownload()
+        let taskIdentifier = try #require(
+            await waitForRuntimeTaskIdentifier(manager: harness.manager, task: task)
+        )
+        await harness.manager.cancel(task)
+        #expect(harness.completionAdmissionGate.tracksAdmission(taskID: task.id) == false)
+
+        // The forgotten task's attempt finishes anyway. Its completion is
+        // admitted like one of any unknown task, and its file is staged.
+        #expect(
+            harness.completionAdmissionGate.beginStaging(taskID: task.id, taskIdentifier: taskIdentifier)
+        )
+        let temporaryURL = rootURL.appendingPathComponent("late.tmp")
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        try Data("late completion".utf8).write(to: temporaryURL)
+        let completion = try harness.completionStager.stage(
+            temporaryURL,
+            taskID: task.id,
+            originalRequestURL: task.url,
+            currentRequestURL: task.url
+        )
+        harness.completionAdmissionGate.finishStaging(
+            taskID: task.id,
+            taskIdentifier: taskIdentifier,
+            journaled: true
+        )
+
+        await harness.manager.handleCompletion(
+            taskIdentifier: taskIdentifier,
+            taskDescription: task.id,
+            originalRequestURL: task.url,
+            currentRequestURL: task.url,
+            payload: .journaled(completion),
+            error: nil
+        )
+
+        #expect(try harness.completionStager.enumerateArtifactKeys().isEmpty)
+        #expect(harness.completionAdmissionGate.tracksAdmission(taskID: task.id) == false)
+        await harness.manager.shutdown()
+    }
 }
 
 #if canImport(Darwin)

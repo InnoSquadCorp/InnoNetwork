@@ -77,6 +77,103 @@ describe("FetchNetworkSession", () => {
     }
   });
 
+  it("keeps a default Content-Type over a string body's implicit text/plain type", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    const form = new FormData();
+    form.append("name", "value");
+
+    await session.data("users", { method: "POST", body: "{}" });
+    await session.data("users", {
+      method: "POST",
+      body: "a,b",
+      headers: { "Content-Type": "text/csv" },
+    });
+    await session.data("users", { method: "POST", body: new URLSearchParams({ name: "value" }) });
+    await session.data("users", { method: "POST", body: form });
+
+    expect(requests[0]?.headers.get("Content-Type")).toBe("application/json");
+    expect(requests[1]?.headers.get("Content-Type")).toBe("text/csv");
+    expect(requests[2]?.headers.get("Content-Type")).toBe(
+      "application/x-www-form-urlencoded;charset=UTF-8",
+    );
+    expect(requests[3]?.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+  });
+
+  it("reads one-shot caller headers of a string body only once", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    function* csvHeaders(): Generator<[string, string]> {
+      yield ["Content-Type", "text/csv"];
+    }
+    // Fetch takes any iterable of pairs, which JavaScript callers may pass, while TypeScript's
+    // `HeadersInit` names none; the generator goes in as such a caller's would.
+    const init: RequestInit = { method: "POST", body: "a,b" };
+    Object.assign(init, { headers: csvHeaders() });
+
+    await session.data("users", init);
+
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
+  it("keeps the members a string body's init provides through its prototype", async () => {
+    const requests: Request[] = [];
+    const fetch: FetchFunction = async (input) => {
+      if (!(input instanceof Request)) {
+        throw new TypeError("expected Request");
+      }
+      requests.push(input);
+      return new Response("ok");
+    };
+    const session = new FetchNetworkSession({
+      baseUrl: "https://api.example.com/v1/",
+      defaultHeaders: { "Content-Type": "application/json" },
+      fetch,
+    });
+    // A `Request` reads its `init` through the prototype chain, so the getters of a class
+    // instance supply members too, and they run on the instance itself.
+    class CsvUpload {
+      readonly #body = "a,b";
+      readonly headers: HeadersInit = { "Content-Type": "text/csv" };
+
+      get method(): string {
+        return "POST";
+      }
+
+      get body(): string {
+        return this.#body;
+      }
+    }
+
+    await session.data("users", new CsvUpload());
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(await requests[0]?.text()).toBe("a,b");
+    expect(requests[0]?.headers.get("Content-Type")).toBe("text/csv");
+  });
+
   it("requires an explicit all-destinations policy for unscoped default headers", async () => {
     expect(
       () => new FetchNetworkSession({ defaultHeaders: { Authorization: "Bearer secret" } }),

@@ -214,4 +214,19 @@ struct PreservedJSONCodingTests {
         let result = try JSONDecoder().decode(Result.self, from: PreservedJSONCoding.encode(View()))
         #expect(result == control)
     }
+
+    @Test("A type-erased body nests as deep as the value it wraps")
+    func typeErasedBodyKeepsTheDepthBudget() throws {
+        let value: [[[Int]]] = [[[]]]
+        let minimumDepth = try #require(
+            (1...16).first { depth in
+                (try? PreservedJSONCoding.encode(value, limits: .init(maximumDepth: depth))) != nil
+            }
+        )
+        let limits = JSONProcessingLimits(maximumDepth: minimumDepth)
+
+        let erased = try PreservedJSONCoding.encode(AnyEncodable(value), limits: limits)
+
+        #expect(erased == (try PreservedJSONCoding.encode(value, limits: limits)))
+    }
 }

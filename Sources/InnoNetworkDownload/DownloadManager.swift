@@ -185,7 +185,7 @@ public actor DownloadManager {
             configuration.taskInactivityTimeout == nil ? nil : DownloadTransferActivityLedger()
         let invalidationBarrier = InvalidationBarrier()
         let shutdownBarrier = InvalidationBarrier()
-        let runtimeRegistry = DownloadRuntimeRegistry()
+        let runtimeRegistry = DownloadRuntimeRegistry(completionAdmissionGate: completionAdmissionGate)
         let callbackDeliveryQueue = DownloadCallbackDeliveryQueue(
             runtimeRegistry: runtimeRegistry
         )
@@ -425,8 +425,9 @@ public actor DownloadManager {
     /// its record — is it discarded and the file downloaded again.
     ///
     /// Tasks that did not fail, and failed tasks that were cancelled, are
-    /// left as they are. A retry while another retry of the same task runs
-    /// waits for it first.
+    /// left as they are. A retry that meets another retry of the same task
+    /// waits until that retry restarts the task or gives up, then retries
+    /// only a task that is still failed.
     public func retry(_ task: DownloadTask) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
@@ -438,7 +439,8 @@ public actor DownloadManager {
         // destructive claim closes completion admission for every attempt of
         // the task, so a claim for a running attempt, or for the attempt a
         // concurrent retry just opened, would refuse its finished file.
-        // A retry that meets another waits for it and judges the task again.
+        // A retry that meets another waits until the task stops being failed
+        // or that retry returns, then judges the task again.
         guard await task.claimManualRetry() else { return }
         await retryClaimedTask(task)
         await task.releaseManualRetry()

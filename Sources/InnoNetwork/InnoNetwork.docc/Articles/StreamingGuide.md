@@ -79,7 +79,8 @@ until changed or cleared. A BOM is special only at the response start.
 CR, LF, and CRLF delimit lines; an incomplete final event is not dispatched.
 
 The control-aware decoder preserves metadata-only `id:` updates and resets,
-and bounded nonnegative `retry:` hints replace the endpoint fallback delay.
+and nonnegative `retry:` hints replace the endpoint fallback delay, up to 60
+seconds or up to the fallback delay when that is longer.
 The EventSource policy can reconnect after clean EOF as well as transient
 disconnects. Attempts remain bounded and the optional total timeout never
 resets across reconnects. IDs use a deliberately conservative printable-ASCII
@@ -88,6 +89,9 @@ subset. Resolve redirecting endpoints before enabling resume.
 First-response, first-event, idle-byte, and total budgets are independent.
 Only configured budgets run. The idle watchdog uses byte activity, so SSE
 comments count as connection liveness without being emitted as application data.
+It does not run while a backpressured delivery waits for your consumer to take
+an event, because nothing is read from the network meanwhile; the idle window
+restarts when the consumer takes it.
 When resume is enabled, first-event and idle-byte expirations are transient
 disconnects and may reconnect; first-response and total deadline expirations
 remain terminal. Every reconnect still consumes the configured attempt budget

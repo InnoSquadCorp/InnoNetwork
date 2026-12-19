@@ -74,6 +74,11 @@ extension RequestExecutor {
         // transport. To avoid double-recording on the rethrow path, the
         // inner method wraps cancellation in `CircuitBreakerHandledError`
         // so the outer catch knows it has already been accounted for.
+        //
+        // A caller that joined a shared transport and must send its own
+        // request is admitted again, so this is the probe, if any, that its
+        // own transport records.
+        var transportProbe = circuitProbe
         do {
             // When a refresh is in flight, segregate this caller into its own
             // coalescer lane so a stale 401 from a peer's pre-refresh transport
@@ -124,16 +129,45 @@ extension RequestExecutor {
                     // only within the same mutation generation.
                     NetworkOperationDeadlineContext.mark(.transport)
                     defer { withExtendedLifetime(cacheMutationToken) {} }
-                    return try await runtime.requestCoalescer.run(key: key) {
-                        try await self.transportAndRecordCircuit(
-                            request: request,
-                            identityRequest: identityRequest,
-                            bodySource: bodySource,
-                            configuration: configuration,
-                            context: context,
-                            runtime: runtime,
-                            policy: configuration.circuitBreakerPolicy,
-                            circuitProbe: circuitProbe
+                    // URLSession adds the store's cookies to every redirect
+                    // hop, which the key does not name. A response from a URL
+                    // that the store adds other cookies for answers only the
+                    // caller whose request it is; every other caller sends
+                    // its own request below.
+                    let excludesCookies = configuration.requestCoalescingPolicy.excludedHeaderNames.contains("cookie")
+                    do {
+                        return try await runtime.requestCoalescer.run(
+                            key: key,
+                            isShareable: { transport in
+                                excludesCookies
+                                    || self.redirectKeepsKeyedCookies(
+                                        finalURL: transport.response.url,
+                                        request: identityRequest,
+                                        keyedCookieStoreFingerprint: key.cookieStoreFingerprint
+                                    )
+                            },
+                            operation: {
+                                try await self.transportAndRecordCircuit(
+                                    request: request,
+                                    identityRequest: identityRequest,
+                                    bodySource: bodySource,
+                                    configuration: configuration,
+                                    context: context,
+                                    runtime: runtime,
+                                    policy: configuration.circuitBreakerPolicy,
+                                    circuitProbe: circuitProbe
+                                )
+                            }
+                        )
+                    } catch is RequestCoalescer.UnshareableResult {
+                        // The shared response answered another caller's
+                        // cookies; this caller's own request goes out below.
+                        // That response, or another one meanwhile, may have
+                        // opened the circuit since this caller was admitted,
+                        // so the circuit admits the request again.
+                        transportProbe = try await runtime.circuitBreakers.prepare(
+                            request: identityRequest,
+                            policy: configuration.circuitBreakerPolicy
                         )
                     }
                 }
@@ -147,7 +181,7 @@ extension RequestExecutor {
                 context: context,
                 runtime: runtime,
                 policy: configuration.circuitBreakerPolicy,
-                circuitProbe: circuitProbe
+                circuitProbe: transportProbe
             )
         } catch let handled as CircuitBreakerHandledError {
             // Inner already recorded (cancellation OR failure); just unwrap
@@ -158,7 +192,7 @@ extension RequestExecutor {
             // The transport did not produce an outcome. Release only this
             // request's half-open probe for local admission/rate-limit
             // failures, coalescer errors, and cancellation alike.
-            await runtime.circuitBreakers.abandon(circuitProbe)
+            await runtime.circuitBreakers.abandon(transportProbe)
             throw error
         }
     }

@@ -178,7 +178,7 @@ package struct StreamingExecutor: Sendable {
                             occurredAt: executionRuntime.clock.now()
                         )
                         resumeAttempts += 1
-                        let reconnectDelay = resumeState.serverRetryDelay ?? resumePolicy.retryDelay
+                        let reconnectDelay = resumePolicy.reconnectDelay(serverHint: resumeState.serverRetryDelay)
                         try await withStreamingTimeout(
                             phase: .total,
                             phaseBudget: nil,
@@ -212,7 +212,7 @@ package struct StreamingExecutor: Sendable {
                             occurredAt: executionRuntime.clock.now()
                         )
                         resumeAttempts += 1
-                        let reconnectDelay = resumeState.serverRetryDelay ?? resumePolicy.retryDelay
+                        let reconnectDelay = resumePolicy.reconnectDelay(serverHint: resumeState.serverRetryDelay)
                         try await withStreamingTimeout(
                             phase: .total,
                             phaseBudget: nil,
@@ -922,6 +922,10 @@ package struct StreamingExecutor: Sendable {
             resumeState.observe(retryDelay: decoded.control.retryDelay)
 
             if let output = decoded.output {
+                // A consumer that takes its time holds the stream without it
+                // being idle; only the total budget keeps running.
+                watchdog.beginConsumerWait()
+                defer { watchdog.endConsumerWait() }
                 try await withStreamingTimeout(
                     phase: .total,
                     phaseBudget: nil,
@@ -1004,45 +1008,34 @@ package struct StreamingExecutor: Sendable {
         )
 
         var nextRetryIndex = state.retryIndex + 1
-        var nextSnapshot = state.snapshot
         // Same rule as buffered requests: only a connectivity failure can be
-        // cured by a path change.
+        // cured by a path change, and it is judged against the path at the
+        // failure.
         if policy.waitsForNetworkChanges,
             networkError.isConnectivityFailure,
             let monitor = configuration.networkMonitor
         {
-            let snapshotBeforeWait = nextSnapshot
+            let requestSnapshot = state.snapshot
             let monitorTimeout = try boundedNetworkChangeTimeout(
                 configuredTimeout: policy.networkChangeTimeout,
                 totalBudget: timeoutPolicy.total,
                 logicalStart: logicalStart,
                 clock: executionRuntime.clock
             )
-            let newSnapshot = try await withStreamingTimeout(
+            let wait = try await withStreamingTimeout(
                 phase: .total,
                 phaseBudget: nil,
                 totalBudget: timeoutPolicy.total,
                 logicalStart: logicalStart,
                 clock: executionRuntime.clock
             ) {
-                await monitor.waitForChange(from: snapshotBeforeWait, timeout: monitorTimeout)
+                await monitor.waitForConnectivityRecovery(
+                    afterFailureOf: requestSnapshot,
+                    timeout: monitorTimeout
+                )
             }
-            if policy.shouldResetAttempts(afterNetworkChangeFrom: snapshotBeforeWait, to: newSnapshot) {
+            if policy.shouldResetAttempts(afterNetworkChangeFrom: wait.baseline, to: wait.changed) {
                 nextRetryIndex = 0
-            }
-            if let newSnapshot {
-                nextSnapshot = newSnapshot
-            } else {
-                let fallbackSnapshot = nextSnapshot
-                nextSnapshot = try await withStreamingTimeout(
-                    phase: .total,
-                    phaseBudget: nil,
-                    totalBudget: timeoutPolicy.total,
-                    logicalStart: logicalStart,
-                    clock: executionRuntime.clock
-                ) {
-                    await monitor.currentSnapshot() ?? fallbackSnapshot
-                }
             }
         }
 
@@ -1057,9 +1050,21 @@ package struct StreamingExecutor: Sendable {
             try await executionRuntime.clock.sleep(for: .seconds(delay))
         }
 
+        // The path the next attempt starts on.
+        if let monitor = configuration.networkMonitor {
+            let previousSnapshot = state.snapshot
+            state.snapshot = try await withStreamingTimeout(
+                phase: .total,
+                phaseBudget: nil,
+                totalBudget: timeoutPolicy.total,
+                logicalStart: logicalStart,
+                clock: executionRuntime.clock
+            ) {
+                await monitor.currentSnapshot() ?? previousSnapshot
+            }
+        }
         state.retryIndex = nextRetryIndex
         state.totalRetries += 1
-        state.snapshot = nextSnapshot
         try Task.checkCancellation()
         return true
     }

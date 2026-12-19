@@ -129,6 +129,29 @@ struct MultipartStreamingTests {
         }
     }
 
+    @Test("withEncodedData removes its staged file when encoding fails")
+    func withEncodedDataRemovesStagedFileWhenEncodingFails() throws {
+        let manager = FileManager.default
+        let temporaryDirectory = NSTemporaryDirectory()
+        func stagedFiles() throws -> Set<String> {
+            let names = try manager.contentsOfDirectory(atPath: temporaryDirectory)
+            return Set(names.filter { $0.hasPrefix("InnoNetwork.multipart.") })
+        }
+
+        // The part carries the boundary delimiter, so encoding fails after
+        // the staged file was created and partly written.
+        var formData = MultipartFormData(boundary: "staged-boundary")
+        formData.append(Data("before\r\n--staged-boundary\r\nafter".utf8), name: "part")
+
+        let before = try stagedFiles()
+        #expect(throws: NetworkError.self) {
+            try formData.withEncodedData { _ in
+                Issue.record("body must not run when encoding fails")
+            }
+        }
+        #expect(try stagedFiles().subtracting(before).isEmpty)
+    }
+
     @Test("Existing append(Data:name:) APIs still produce identical encode() output")
     @MainActor
     func dataAppendKeepsEncodeOutputStable() throws {

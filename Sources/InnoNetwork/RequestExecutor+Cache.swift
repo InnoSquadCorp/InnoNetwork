@@ -194,7 +194,10 @@ extension RequestExecutor {
                                 responseTime: result.responseReceivedAt
                             )
                         )
-                        if notModifiedRevisesVary(
+                        if !substitution.isStoredEntryCurrent {
+                            // The entry was removed or replaced while the
+                            // refresh was in flight; leave the cache as is.
+                        } else if notModifiedRevisesVary(
                             cached: substitution.cached,
                             notModifiedHeaders: response.response?.allHeaderFields
                         ) {
@@ -221,7 +224,10 @@ extension RequestExecutor {
                                 requestStartedAt: result.requestStartedAt,
                                 responseReceivedAt: result.responseReceivedAt,
                                 runtime: runtime,
-                                writeToken: cacheWriteToken
+                                writeToken: cacheWriteToken,
+                                // The merged response names the request URL;
+                                // the 304 names the URL it came from.
+                                transportResponseURL: response.response?.url
                             )
                         }
                         terminalState = .notModified
@@ -480,27 +486,17 @@ extension RequestExecutor {
             return nil
         }
         let preparedCached = revalidation.cached
-        guard
-            let cached = await cachedRespectingVary(
+        // The `304` validates the response the conditional request was built
+        // from, which this request still holds. An entry that was removed or
+        // replaced meanwhile only means that the cache must not be refreshed
+        // from it.
+        let isStoredEntryCurrent =
+            await cachedRespectingVary(
                 cache,
                 key: cacheKey,
                 request: request,
                 sensitiveHeaderNames: configuration.responseCacheSensitiveHeaderNames
-            )
-        else {
-            throw cacheRevalidationFailed(
-                "Cached response disappeared before 304 Not Modified substitution.",
-                cached: preparedCached,
-                request: request
-            )
-        }
-        guard cached.matchesRepresentation(of: preparedCached) else {
-            throw cacheRevalidationFailed(
-                "Cached response changed before 304 Not Modified substitution.",
-                cached: preparedCached,
-                request: request
-            )
-        }
+            )?.matchesRepresentation(of: preparedCached) ?? false
         if let notModifiedETag = response.response?.value(forHTTPHeaderField: "ETag") {
             guard let cachedETag = preparedCached.etag,
                 notModifiedETagIdentifiesCachedResponse(
@@ -560,7 +556,8 @@ extension RequestExecutor {
                 request: request,
                 response: httpResponse
             ),
-            cached: preparedCached
+            cached: preparedCached,
+            isStoredEntryCurrent: isStoredEntryCurrent
         )
     }
 
@@ -685,7 +682,8 @@ extension RequestExecutor {
         requestStartedAt: Date,
         responseReceivedAt: Date,
         runtime: RequestExecutionRuntime,
-        writeToken: ResponseCacheMutationCoordinator.WriteToken?
+        writeToken: ResponseCacheMutationCoordinator.WriteToken?,
+        transportResponseURL: URL? = nil
     ) async {
         guard let cacheKey,
             request.httpMethod == HTTPMethod.get.rawValue,
@@ -751,7 +749,12 @@ extension RequestExecutor {
         // that was undone before this point goes unnoticed.
         guard
             cacheKey.cookieStoreFingerprint
-                == ResponseCacheKey.cookieStoreFingerprint(of: cookieStoreHeader(for: request))
+                == ResponseCacheKey.cookieStoreFingerprint(of: cookieStoreHeader(for: request)),
+            redirectKeepsKeyedCookies(
+                finalURL: transportResponseURL ?? response.response?.url,
+                request: request,
+                keyedCookieStoreFingerprint: cacheKey.cookieStoreFingerprint
+            )
         else {
             return
         }
@@ -786,6 +789,44 @@ extension RequestExecutor {
     /// request.
     func cookieStoreHeader(for request: URLRequest) -> String? {
         (session as? any CookieStoreSession)?.cookieStoreHeaderValue(for: request)
+    }
+
+    /// Whether a response that came from `finalURL` answers the cookies that
+    /// a key read for `request`'s URL, `keyedCookieStoreFingerprint`.
+    ///
+    /// URLSession adds the cookie store's cookies to every redirect hop, and
+    /// no key names those: a response from another URL qualifies only when
+    /// the store adds the same cookies for that URL as for the request URL.
+    /// A redirect can also drop the request's own `Cookie` header, as the
+    /// default redirect policy does across origins, letting the store's
+    /// cookies through, so the final URL's cookies are read as if the
+    /// request carried none. Only the final URL is known: a hop in between
+    /// whose cookies chose the redirect goes unnoticed.
+    func redirectKeepsKeyedCookies(
+        finalURL: URL?,
+        request: URLRequest,
+        keyedCookieStoreFingerprint: String?
+    ) -> Bool {
+        guard let finalURL, let requestURL = request.url,
+            !Self.sharesCookieScope(finalURL, requestURL)
+        else { return true }
+        var finalHop = request
+        finalHop.url = finalURL
+        finalHop.setValue(nil, forHTTPHeaderField: "Cookie")
+        return ResponseCacheKey.cookieStoreFingerprint(of: cookieStoreHeader(for: finalHop))
+            == keyedCookieStoreFingerprint
+    }
+
+    /// Whether a cookie store adds the same cookies to requests for both
+    /// URLs: cookies match a URL by its origin and path, never by its query.
+    ///
+    /// The path is compared as it is sent, percent-encoding included. A
+    /// cookie store matches a cookie's path against that form, so `/a/b`
+    /// gets a cookie for `/a/` and `/a%2Fb` does not, although `URL.path`
+    /// decodes both to `/a/b`.
+    static func sharesCookieScope(_ lhs: URL, _ rhs: URL) -> Bool {
+        NetworkOriginNormalizer.isSameOrigin(lhs, rhs)
+            && lhs.path(percentEncoded: true) == rhs.path(percentEncoded: true)
     }
 
     func cacheWriteToken(

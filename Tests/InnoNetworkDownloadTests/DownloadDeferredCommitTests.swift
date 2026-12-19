@@ -319,10 +319,19 @@ struct DownloadDeferredCommitTests {
         await task.releaseManualRetry()
         #expect(await retriesAgain.value)
 
-        // The first retry restarted the task: the waiting retry leaves it.
-        let leavesTask = Task { await task.claimManualRetry() }
+        // The first retry restarted the task: the waiting retry leaves it at
+        // once, before that retry returns. The restarting retry may wait for
+        // a state callback, such as `onFailed`, that awaits the waiting one.
+        let leftAfterRestart = OSAllocatedUnfairLock(initialState: false)
+        let leavesTask = Task {
+            let claimed = await task.claimManualRetry()
+            leftAfterRestart.withLock { $0 = true }
+            return claimed
+        }
         #expect(await waitForDeferredCommitCondition { await task.manualRetryWaiterCount == 1 })
         #expect(await task.beginManualRetry() != nil)
+        #expect(await waitForDeferredCommitCondition { leftAfterRestart.withLock { $0 } })
+        #expect(await task.manualRetryWaiterCount == 0)
         await task.releaseManualRetry()
         #expect(await leavesTask.value == false)
 

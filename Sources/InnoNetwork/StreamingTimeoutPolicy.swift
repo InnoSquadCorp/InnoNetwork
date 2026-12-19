@@ -53,6 +53,9 @@ package final class StreamingTimeoutWatchdog: Sendable {
         var acceptedAt: Duration
         var lastActivity: Duration
         var deliveredFirstEvent = false
+        /// The stream is not read while it waits for the consumer to take an
+        /// event, so that time is not network idleness.
+        var isWaitingOnConsumer = false
         var timeout: StreamingTimeoutPhase?
         var isFinished = false
         var task: Task<Void, Never>?
@@ -102,6 +105,23 @@ package final class StreamingTimeoutWatchdog: Sendable {
 
     package func recordFirstEvent() {
         _ = admitDecodedFrame(deliversEvent: true)
+    }
+
+    /// Stops the idle timeout while the stream waits for its consumer to
+    /// take an event. Nothing is read from the network meanwhile, so a slow
+    /// consumer must not make the stream look idle.
+    package func beginConsumerWait() {
+        state.withLock { $0.isWaitingOnConsumer = true }
+    }
+
+    /// Restarts the idle timeout from the moment the consumer took the event.
+    package func endConsumerWait() {
+        let now = clock.monotonicNow()
+        state.withLock { state in
+            guard state.isWaitingOnConsumer else { return }
+            state.isWaitingOnConsumer = false
+            state.lastActivity = max(state.lastActivity, now)
+        }
     }
 
     /// Atomically admits a decoded frame at the delivery boundary. A decoder
@@ -157,20 +177,29 @@ package final class StreamingTimeoutWatchdog: Sendable {
 
     private func run() async {
         while true {
+            // The clock is read before the state. A consumer wait that the
+            // snapshot still shows had not ended at `now`, so pausing the idle
+            // deadline there can only bring it early, which the loop
+            // rechecks. Read after the snapshot, the clock could follow a wait
+            // that ended in between and push the deadline late.
+            let now = clock.monotonicNow()
             let snapshot = state.withLock {
                 (
                     acceptedAt: $0.acceptedAt,
                     lastActivity: $0.lastActivity,
                     deliveredFirstEvent: $0.deliveredFirstEvent,
+                    isWaitingOnConsumer: $0.isWaitingOnConsumer,
                     isFinished: $0.isFinished
                 )
             }
             if snapshot.isFinished { return }
-            let now = clock.monotonicNow()
+            // While the consumer holds the stream, the idle deadline keeps
+            // moving with the clock; the sleeper wakes at most once per idle
+            // interval to look again.
             guard
                 let deadline = nearestDeadline(
                     acceptedAt: snapshot.acceptedAt,
-                    lastActivity: snapshot.lastActivity,
+                    lastActivity: snapshot.isWaitingOnConsumer ? now : snapshot.lastActivity,
                     deliveredFirstEvent: snapshot.deliveredFirstEvent
                 )
             else { return }
@@ -202,7 +231,7 @@ package final class StreamingTimeoutWatchdog: Sendable {
         guard state.timeout == nil,
             let deadline = nearestDeadline(
                 acceptedAt: state.acceptedAt,
-                lastActivity: state.lastActivity,
+                lastActivity: state.isWaitingOnConsumer ? now : state.lastActivity,
                 deliveredFirstEvent: state.deliveredFirstEvent
             ),
             deadline.instant <= now

@@ -36,7 +36,10 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     }
 
     private struct State: Sendable {
-        var phases: [AttemptKey: Phase] = [:]
+        /// Each task's attempts by concrete URLSession identifier, grouped by
+        /// task so that judging one task never scans the attempts of every
+        /// task the manager ran.
+        var attempts: [String: [Int?: Phase]] = [:]
         /// Attempts that ``reserveAttempt(taskID:taskIdentifier:)`` moved to
         /// `.reserved` and that the watchdog has not yet committed or
         /// released. Such a reservation commits only while the attempt is
@@ -53,6 +56,16 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         var closesUnknownAttemptsForTaskIDs = Set<String>()
         var destructiveWaiters: [String: [CheckedContinuation<Bool, Never>]] = [:]
         var observationWaiters: [String: [CheckedContinuation<Bool, Never>]] = [:]
+
+        subscript(phase key: AttemptKey) -> Phase? {
+            get { attempts[key.taskID]?[key.taskIdentifier] }
+            set {
+                attempts[key.taskID, default: [:]][key.taskIdentifier] = newValue
+                if attempts[key.taskID]?.isEmpty == true {
+                    attempts[key.taskID] = nil
+                }
+            }
+        }
     }
 
     private enum ClaimAction {
@@ -73,9 +86,7 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
         state.withLock { state in
             guard !state.journaledTaskIDs.contains(taskID) else { return }
-            state.phases[
-                AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            ] = .open
+            state[phase: AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)] = .open
         }
     }
 
@@ -90,10 +101,10 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         return state.withLock { state in
             guard !state.journaledTaskIDs.contains(taskID) else { return false }
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            guard Self.admitsCompletion(phase: state.phases[key], taskID: taskID, state: state) else {
+            guard Self.admitsCompletion(phase: state[phase: key], taskID: taskID, state: state) else {
                 return false
             }
-            state.phases[key] = .staging
+            state[phase: key] = .staging
             return true
         }
     }
@@ -112,10 +123,10 @@ package final class DownloadCompletionAdmissionGate: Sendable {
                 Bool
             ) in
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            guard case .some(.staging) = state.phases[key] else {
+            guard case .some(.staging) = state[phase: key] else {
                 return ([], [], state.journaledTaskIDs.contains(taskID))
             }
-            state.phases[key] = .closed
+            state[phase: key] = .closed
             if journaled {
                 state.journaledTaskIDs.insert(taskID)
             }
@@ -148,10 +159,10 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         await withCheckedContinuation { continuation in
             let action = state.withLock { state -> ClaimAction in
                 state.closesUnknownAttemptsForTaskIDs.insert(taskID)
-                for (key, phase) in state.phases where key.taskID == taskID {
+                for (taskIdentifier, phase) in state.attempts[taskID] ?? [:] {
                     switch phase {
                     case .open, .reserved:
-                        state.phases[key] = .closed
+                        state.attempts[taskID]?[taskIdentifier] = .closed
                     case .staging, .closed:
                         break
                     }
@@ -195,14 +206,14 @@ package final class DownloadCompletionAdmissionGate: Sendable {
                 return false
             }
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            switch state.phases[key] {
+            switch state[phase: key] {
             case .some(.reserved):
                 return false
             case .some(.open):
-                state.phases[key] = .reserved(explicitlyOpened: true)
+                state[phase: key] = .reserved(explicitlyOpened: true)
                 state.heldReservations.insert(key)
             case nil where !state.closesUnknownAttemptsForTaskIDs.contains(taskID):
-                state.phases[key] = .reserved(explicitlyOpened: false)
+                state[phase: key] = .reserved(explicitlyOpened: false)
                 state.heldReservations.insert(key)
             default:
                 // Admission is closed already, so the attempt can deliver
@@ -233,13 +244,13 @@ package final class DownloadCompletionAdmissionGate: Sendable {
                 return false
             }
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            let phase = state.phases[key]
+            let phase = state[phase: key]
             if state.heldReservations.contains(key) {
                 // A closed admission here is not this reservation's doing:
                 // the outcome or command that closed it owns the attempt.
                 guard case .some(.reserved) = phase else { return false }
                 state.heldReservations.remove(key)
-                state.phases[key] = .closed
+                state[phase: key] = .closed
             } else if Self.admitsCompletion(phase: phase, taskID: taskID, state: state) {
                 return false
             }
@@ -256,8 +267,8 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         state.withLock { state in
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
             state.heldReservations.remove(key)
-            guard case .some(.reserved(let explicitlyOpened)) = state.phases[key] else { return }
-            state.phases[key] = explicitlyOpened ? .open : nil
+            guard case .some(.reserved(let explicitlyOpened)) = state[phase: key] else { return }
+            state[phase: key] = explicitlyOpened ? .open : nil
         }
     }
 
@@ -287,10 +298,8 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         let waiters = state.withLock {
             state -> ([CheckedContinuation<Bool, Never>], [CheckedContinuation<Bool, Never>]) in
             state.journaledTaskIDs.insert(taskID)
-            for key in state.phases.keys where key.taskID == taskID {
-                if state.phases[key] != .staging {
-                    state.phases[key] = .closed
-                }
+            for (taskIdentifier, phase) in state.attempts[taskID] ?? [:] where phase != .staging {
+                state.attempts[taskID]?[taskIdentifier] = .closed
             }
             guard !Self.hasStagingAttempt(taskID: taskID, state: state) else {
                 return ([], [])
@@ -331,6 +340,57 @@ package final class DownloadCompletionAdmissionGate: Sendable {
         }
     }
 
+    /// Forgets a task that left the manager for good, so a long-lived
+    /// manager does not keep the admission of every task it ever ran.
+    ///
+    /// A completion that still arrives for the task is then admitted like
+    /// one for any unknown task: the manager finds no task for it and
+    /// discards its file, and a journal staged just before the process ends
+    /// has no record, so the next launch removes it. A task that a completion
+    /// is being staged for, that a journal owns, or that a lifecycle command
+    /// waits for, is kept.
+    package func forget(taskID: String) {
+        state.withLock { state in
+            guard !state.journaledTaskIDs.contains(taskID),
+                !Self.hasStagingAttempt(taskID: taskID, state: state),
+                state.destructiveWaiters[taskID]?.isEmpty ?? true,
+                state.observationWaiters[taskID]?.isEmpty ?? true
+            else { return }
+            state.attempts[taskID] = nil
+            state.heldReservations = state.heldReservations.filter { $0.taskID != taskID }
+            state.closesUnknownAttemptsForTaskIDs.remove(taskID)
+            state.destructiveWaiters[taskID] = nil
+            state.observationWaiters[taskID] = nil
+        }
+    }
+
+    /// Drops the record of one attempt whose completion the manager
+    /// discarded because no task owns it, such as a late completion of a task
+    /// the gate forgot. Admitting that completion recorded the attempt again.
+    ///
+    /// URLSession delivers one completion per attempt, so a closed attempt
+    /// that delivered has nothing left to refuse. Only that attempt goes: a
+    /// stage in progress, the task's journal, its other attempts and its
+    /// refusal of unknown attempts are kept.
+    package func retireDeliveredAttempt(taskID: String, taskIdentifier: Int) {
+        state.withLock { state in
+            let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
+            guard case .some(.closed) = state[phase: key] else { return }
+            state[phase: key] = nil
+            state.heldReservations.remove(key)
+        }
+    }
+
+    /// Visible for tests: whether the gate keeps any admission state for
+    /// `taskID`.
+    package func tracksAdmission(taskID: String) -> Bool {
+        state.withLock { state in
+            state.attempts[taskID] != nil
+                || state.closesUnknownAttemptsForTaskIDs.contains(taskID)
+                || state.journaledTaskIDs.contains(taskID)
+        }
+    }
+
     /// Visible for tests: how many lifecycle callers wait for a stage of
     /// `taskID` in progress, to claim the task or to learn whether the stage
     /// established a journal.
@@ -355,8 +415,6 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     }
 
     private static func hasStagingAttempt(taskID: String, state: State) -> Bool {
-        state.phases.contains { key, phase in
-            key.taskID == taskID && phase == .staging
-        }
+        state.attempts[taskID]?.values.contains(.staging) ?? false
     }
 }

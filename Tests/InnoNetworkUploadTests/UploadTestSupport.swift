@@ -164,7 +164,9 @@ func makeUploadHarness(
     beforeListingTasks: (@Sendable () async -> Void)? = nil,
     listsNothingWhenCancelled: Bool = false,
     startPreparationHook: (@Sendable (String) async -> Void)? = nil,
+    startCommitHook: (@Sendable (String) async -> Void)? = nil,
     adoptionPreparationHook: (@Sendable (String) async -> Void)? = nil,
+    terminalRecordHook: (@Sendable (String) async -> Void)? = nil,
     terminalPublicationHook: (@Sendable () async -> Void)? = nil
 ) -> (UploadManager, StubUploadURLSession, UploadDelegateEventChannel) {
     let channel = UploadDelegateEventChannel()
@@ -181,7 +183,9 @@ func makeUploadHarness(
         channel: channel,
         invalidationTimeout: invalidationTimeout,
         startPreparationHook: startPreparationHook,
+        startCommitHook: startCommitHook,
         adoptionPreparationHook: adoptionPreparationHook,
+        terminalRecordHook: terminalRecordHook,
         terminalPublicationHook: terminalPublicationHook
     )
     return (manager, session, channel)

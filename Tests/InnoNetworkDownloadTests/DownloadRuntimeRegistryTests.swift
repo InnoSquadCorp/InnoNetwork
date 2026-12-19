@@ -5,6 +5,53 @@ import Testing
 
 @Suite("Download Runtime Registry Tests")
 struct DownloadRuntimeRegistryTests {
+    @Test("A task that leaves completed or cancelled drops its completion admission, a failed one keeps it")
+    func removalForgetsAdmissionOfFinishedTasks() async throws {
+        let gate = DownloadCompletionAdmissionGate()
+        let registry = DownloadRuntimeRegistry(completionAdmissionGate: gate)
+        var kept: [DownloadState: Bool] = [:]
+        for state in [DownloadState.completed, .cancelled, .failed] {
+            let task = DownloadTask(
+                url: URL(string: "https://example.invalid/registry-forget.zip")!,
+                destinationURL: URL(fileURLWithPath: "/tmp/\(UUID().uuidString).zip")
+            )
+            try #require(await registry.add(task))
+            gate.openAttempt(taskID: task.id, taskIdentifier: 1)
+            #expect(await gate.claimDestructiveLifecycle(taskID: task.id))
+            await task.restoreState(state)
+            await registry.remove(task)
+            kept[state] = gate.tracksAdmission(taskID: task.id)
+        }
+        #expect(kept == [.completed: false, .cancelled: false, .failed: true])
+    }
+
+    @Test("A failed task drops its completion admission once a cancellation ends its retry")
+    func cancellationOfFailedTaskForgetsAdmission() async throws {
+        // A failure normally unregisters its task before the cancellation
+        // comes; the failure of a commit keeps it registered.
+        for failureUnregisters in [true, false] {
+            let gate = DownloadCompletionAdmissionGate()
+            let registry = DownloadRuntimeRegistry(completionAdmissionGate: gate)
+            let task = DownloadTask(
+                url: URL(string: "https://example.invalid/registry-forget-failed.zip")!,
+                destinationURL: URL(fileURLWithPath: "/tmp/\(UUID().uuidString).zip")
+            )
+            try #require(await registry.add(task))
+            gate.openAttempt(taskID: task.id, taskIdentifier: 1)
+            #expect(await gate.claimDestructiveLifecycle(taskID: task.id))
+            await task.restoreState(.failed)
+            if failureUnregisters {
+                await registry.remove(task)
+                #expect(gate.tracksAdmission(taskID: task.id), "retry(_:) may still restart the task")
+            }
+
+            #expect(await task.requestCancellationClaimingPersistenceCleanup() == .alreadyTerminal)
+            await task.releaseTerminalPersistenceCleanupClaim()
+            await registry.remove(task)
+            #expect(gate.tracksAdmission(taskID: task.id) == false)
+        }
+    }
+
     @Test("Runtime registration is observable before the separate downloading transition")
     func registrationDoesNotCompleteLifecycleTransition() async throws {
         let registry = DownloadRuntimeRegistry()

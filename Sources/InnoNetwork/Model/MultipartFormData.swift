@@ -275,7 +275,8 @@ public struct MultipartFormData: Sendable {
 
     /// Encodes the form into a temporary file, invokes `body` with the
     /// file's URL, and removes the temporary file before returning —
-    /// regardless of whether `body` returned normally or threw.
+    /// regardless of whether encoding failed or `body` returned normally
+    /// or threw.
     ///
     /// `writeEncodedData(to:)` leaves cleanup to the caller, which is
     /// the right contract for the network executor (it hands the
@@ -333,13 +334,16 @@ public struct MultipartFormData: Sendable {
             "InnoNetwork.multipart.\(UUID().uuidString)",
             isDirectory: false
         )
-        try writeEncodedData(to: stagedURL)
+        // Registered before the write: a write that fails part-way, such
+        // as a file part that changed while it was read, leaves partial
+        // bytes that must not outlive the call either.
         defer {
             try? manager.removeItem(at: stagedURL)
             if createdReplacementDirectory {
                 try? manager.removeItem(at: baseDirectory)
             }
         }
+        try writeEncodedData(to: stagedURL)
         return try body(stagedURL)
     }
 
@@ -379,6 +383,7 @@ public struct MultipartFormData: Sendable {
                 // detected even when it straddles two consecutive chunks.
                 var tail = Data()
                 let overlap = collisionMarker.count - 1
+                var streamedByteCount: Int64 = 0
                 while true {
                     let chunk = try source.read(upToCount: chunkSize) ?? Data()
                     if chunk.isEmpty { break }
@@ -388,11 +393,21 @@ public struct MultipartFormData: Sendable {
                         throw Self.boundaryCollisionError(boundary: boundary, partName: part.name)
                     }
                     try handle.write(contentsOf: chunk)
+                    streamedByteCount += Int64(chunk.count)
                     if window.count > overlap {
                         tail = window.suffix(overlap)
                     } else {
                         tail = window
                     }
+                }
+                // The header was written from the file's size before it was
+                // read. A file that changed in between would leave a part
+                // whose announced length is not its length.
+                if let contentLength, streamedByteCount != contentLength {
+                    throw NetworkError.configuration(
+                        reason: .invalidRequest(
+                            "MultipartFormData file part at \(url.lastPathComponent) changed while it was encoded: its Content-Length announces \(contentLength) bytes but \(streamedByteCount) were read."
+                        ))
                 }
             }
             try handle.write(contentsOf: crlf)
