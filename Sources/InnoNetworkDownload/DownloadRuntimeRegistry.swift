@@ -191,16 +191,25 @@ package actor DownloadRuntimeRegistry {
             guard registered === task else { return }
             tasks.removeValue(forKey: task.id)
             taskIdToTag.removeValue(forKey: task.id)
-        } else {
-            // A failure unregisters its task, so the cancellation that later
-            // ends its retry finds it unregistered.
-            guard completionAdmissionGate != nil, await owns(task) else { return }
         }
-        // A task that never runs again — completed, cancelled, or failed with
-        // its retry ended by a cancellation — drops its completion admission;
-        // a long-lived manager would otherwise keep it for every task it ran.
-        // A failed task that `retry(_:)` may restart keeps it.
-        guard let completionAdmissionGate else { return }
+        // A failure unregisters its task, so the cancellation that later
+        // ends its retry finds it unregistered.
+        await forgetAdmissionIfRetired(task)
+    }
+
+    /// Drops the completion admission of a task that left this manager for
+    /// good: it is no longer registered and never runs again — completed,
+    /// cancelled, or failed with its retry ended by a cancellation. A
+    /// long-lived manager would otherwise keep the admission of every task
+    /// it ran. A failed task that `retry(_:)` may restart keeps it.
+    ///
+    /// ``remove(_:)`` does this when the task leaves. Whatever records the
+    /// task in the gate afterwards does it again: a lifecycle command after
+    /// it claimed the task, and a start after it opened an attempt. For a
+    /// task that left while that command or start was suspended, nothing
+    /// else would drop the record.
+    package func forgetAdmissionIfRetired(_ task: DownloadTask) async {
+        guard let completionAdmissionGate, tasks[task.id] == nil, await owns(task) else { return }
         guard await task.isRetired, tasks[task.id] == nil else { return }
         completionAdmissionGate.forget(taskID: task.id)
     }

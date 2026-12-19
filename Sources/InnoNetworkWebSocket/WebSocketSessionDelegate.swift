@@ -136,7 +136,6 @@ package final class WebSocketSessionDelegate: NSObject, URLSessionWebSocketDeleg
         _ = session
         removeRedirectProtectedHeaderNames(for: webSocketTask.taskIdentifier)
         guard !isRejectedRedirectTask(webSocketTask.taskIdentifier) else { return }
-        let reasonString = reason.flatMap { String(data: $0, encoding: .utf8) }
         // Convert Apple's close-code enum to the library's `WebSocketCloseCode`
         // at the Foundation boundary. All downstream code works with the
         // canonical type so retryable variants (1012/1013) and custom (3xxx/4xxx)
@@ -144,8 +143,15 @@ package final class WebSocketSessionDelegate: NSObject, URLSessionWebSocketDeleg
         callbacks.handleDisconnected(
             taskIdentifier: webSocketTask.taskIdentifier,
             closeCode: WebSocketCloseCode(closeCode),
-            reason: reasonString
+            reason: Self.closeReasonText(reason)
         )
+    }
+
+    /// Decodes the reason bytes of a close frame. The manager uses the same
+    /// conversion when it reads a close from the URL task instead of from
+    /// `didCloseWith`, so one close reports one reason on either route.
+    package static func closeReasonText(_ reason: Data?) -> String? {
+        reason.flatMap { String(data: $0, encoding: .utf8) }
     }
 
     package func urlSession(

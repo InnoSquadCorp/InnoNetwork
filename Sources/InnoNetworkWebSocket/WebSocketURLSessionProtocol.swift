@@ -6,6 +6,15 @@ import Foundation
 package protocol WebSocketURLTask: AnyObject, Sendable {
     var taskIdentifier: Int { get }
     var maximumMessageSize: Int { get set }
+    /// The close code of the close frame that ended the connection, or
+    /// `.invalid` while no close frame has ended it. Foundation records the
+    /// peer's code before it fails the operations that were pending when the
+    /// frame arrived, and the local code once a close this side started has
+    /// completed. A connection that ends without a close frame (a reset, a
+    /// FIN, an oversized message, a plain `cancel()`) keeps `.invalid`.
+    var closeCode: URLSessionWebSocketTask.CloseCode { get }
+    /// The reason bytes that came with ``closeCode``.
+    var closeReason: Data? { get }
     func resume()
     func send(_ message: URLSessionWebSocketTask.Message) async throws
     func receive() async throws -> URLSessionWebSocketTask.Message

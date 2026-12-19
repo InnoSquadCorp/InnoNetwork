@@ -53,17 +53,22 @@ Test-only state injection is separated from production mutation via
 
 ## Reconnect classification
 
-Whether a peer-initiated close transitions to `reconnecting` or `failed` is decided by
+Whether a close or a failure moves the task to `reconnecting`, `disconnected` or
+`failed` is decided by
 [`WebSocketCloseDisposition`](../Sources/InnoNetworkWebSocket/WebSocketCloseDisposition.swift).
-The mapping is:
+A close frame from the peer whose code is not retryable ends the task
+`disconnected`, whatever that code; the disposition tells a normal closure from
+a protocol or application failure. A disposition that reconnects ends the task
+`failed` instead once the reconnect budget (`maxReconnectAttempts` or
+`reconnectMaxTotalDuration`) is used up. The mapping is:
 
 | Disposition | Trigger | Next state |
 |-------------|---------|------------|
 | `.manual` | Caller invoked `disconnect(_:closeCode:)` | `disconnected` |
 | `.peerNormal` | RFC 6455 `1000` (normal closure) | `disconnected` |
 | `.peerRetryable` | `1001`, `1005`, `1006`, `1011`, `1012`, `1013`, `1014`, `1015` | `reconnecting` |
-| `.peerProtocolFailure` | `1002`, `1003`, `1007`, `1008`, `1009`, `1010` (protocol/policy) | `failed` |
-| `.peerApplicationFailure` | custom application close codes (`3000`-`4999`) | `failed` |
+| `.peerProtocolFailure` | `1002`, `1003`, `1007`, `1008`, `1009`, `1010` (protocol/policy) | `disconnected` |
+| `.peerApplicationFailure` | custom application close codes (`3000`-`4999`) | `disconnected` |
 | `.handshakeServerUnavailable` | HTTP `429` or a `5xx` other than `501`, `505`, `506`, `508`, `510`, `511` on upgrade | `reconnecting` |
 | `.handshakeUnauthorized` | HTTP `401` specifically | `failed` (caller should refresh auth before reconnecting manually) |
 | `.handshakeForbidden` | HTTP `403` specifically | `failed` (caller should refresh authorization before reconnecting manually) |
@@ -74,6 +79,27 @@ The mapping is:
 Custom close codes (3000-4999) default to **terminal application failures**. If
 your app treats one as retryable, observe ``WebSocketTask/closeDisposition`` and
 drive an explicit reconnect from your own policy.
+
+### One close frame, several callbacks
+
+Foundation reports a peer's close frame on more than one route and does not
+order them: `urlSession(_:webSocketTask:didCloseWith:reason:)` on the delegate
+queue, and the failure of every operation that was pending when the frame
+arrived — the `receive()` the manager keeps open, and a heartbeat ping. The
+manager ends the connection on whichever it handles first; the others are then
+stale.
+
+So an operation's failure is not taken at face value. Before the manager
+classifies one as `.transportFailure`, or publishes a failed heartbeat ping as
+a missed pong (`.error(.pingTimeout)`), it reads
+`URLSessionWebSocketTask.closeCode`. Foundation records the close frame there
+before it fails those operations, and leaves `.invalid` for a connection that
+ended without one: a reset, an end of stream, an oversized message, a plain
+cancellation. A recorded code is handled as the close it is, with the
+disposition and state that `didCloseWith` gives it, so a normal closure or a
+policy violation never turns into a reconnect because its callbacks arrived in
+the other order. While the task is `disconnecting`, it completes the manual
+close.
 
 ## Auto-reconnect invariants
 

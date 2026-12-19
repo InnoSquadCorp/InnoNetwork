@@ -211,6 +211,15 @@ public final class WebSocketEventRecorder: Sendable {
                     return
                 }
 
+                // A cancellation that landed before the waiter was appended
+                // ran the handler below with nothing to finish, and it does
+                // not run again. Finish the waiter here, or the wait would end
+                // only at its timeout.
+                if Task.isCancelled {
+                    finishWaiter(id: id, result: .failure(CancellationError()))
+                    return
+                }
+
                 scheduleTimeout(id: id, timeout: timeout)
             }
         } onCancel: {

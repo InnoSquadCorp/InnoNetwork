@@ -48,4 +48,29 @@ struct WebSocketEventRecorderTests {
             try await waiter.value
         }
     }
+
+    @Test("A wait cancelled while it registers ends at once instead of at its timeout")
+    func waitCancelledDuringRegistrationEndsAtOnce() async {
+        let recorder = WebSocketEventRecorder()
+        // The predicate runs only against recorded events, so give it one.
+        recorder.record(.string("unrelated"))
+
+        let clock = ContinuousClock()
+        let started = clock.now
+        let waiter = Task {
+            try await recorder.waitForEvent(timeout: 60.0) { _ in
+                // The wait evaluates the predicate after its entry
+                // cancellation check and before it registers its waiter, so
+                // cancelling here lands exactly in that window: the
+                // cancellation handler finds no waiter to finish.
+                withUnsafeCurrentTask { $0?.cancel() }
+                return false
+            }
+        }
+
+        await #expect(throws: CancellationError.self) {
+            try await waiter.value
+        }
+        #expect(clock.now - started < .seconds(30))
+    }
 }

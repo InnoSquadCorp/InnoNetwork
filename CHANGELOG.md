@@ -514,6 +514,29 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `.infinity` could not be scheduled, so the task stayed `.reconnecting` with
   nothing to end it. An infinite delay now waits as long as a timer can and
   ends with the reconnect window, and an infinite cap or window means none.
+- Keep the peer's close code when the failure of a WebSocket task's pending
+  `receive()` or of a heartbeat ping is handled before the close callback.
+  Foundation reports one close frame on both routes and does not order them.
+  Handled first, the failure counted as a transport failure: the close code
+  and reason were lost and the task reconnected, also after a normal closure
+  (`1000`) or a close that must not reconnect, such as `1008`. The close code
+  that Foundation records on the task now decides on either route, and a
+  failed ping below `maxMissedPongs` on such a connection is no longer
+  published as `.error(.pingTimeout)`.
+- End a `WebSocketEventRecorder` wait, such as
+  `waitForEvent(timeout:matching:)`, at once when its task is cancelled just
+  as the wait registers. That cancellation was missed, so the wait ran to its
+  full timeout before it threw `CancellationError`.
+- Keep no completion-admission record for a download that has left the
+  manager. A `retry(_:)` of a failed download that was cancelled, a
+  `pause(_:)` or `resume(_:)` that outlived the cancellation or completion of
+  its download, and an attempt created just as its download was cancelled
+  each recorded the download again, for the life of the manager.
+- Time event-pipeline state metrics by when the hub reported them, not by
+  when the metrics queue was read. With a lagging queue, a partition or
+  consumer state reported before a one-second emission window was emitted
+  inside it, and the state reported in that window was withheld as a
+  duplicate.
 
 ## [6.1.1] - 2026-10-07
 

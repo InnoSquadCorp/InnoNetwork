@@ -448,13 +448,13 @@ public actor DownloadManager {
 
     /// The rest of ``retry(_:)`` once the task's retry is claimed.
     private func retryClaimedTask(_ task: DownloadTask) async {
-        if !(await claimDestructiveLifecycle(taskID: task.id)) {
+        if !(await claimDestructiveLifecycle(of: task)) {
             // A completion journal owns the task. The journal of a failed
             // commit is installed again; one that can never be installed is
             // discarded so the transfer can run again.
             guard await retryDeferredCommit(task) == .journalDiscarded,
                 await task.state == .failed,
-                await claimDestructiveLifecycle(taskID: task.id)
+                await claimDestructiveLifecycle(of: task)
             else { return }
         }
         await task.endRestoredSuccessAdmission()
@@ -546,6 +546,28 @@ public actor DownloadManager {
             return false
         }
         return await completionAdmissionGate.claimDestructiveLifecycle(taskID: taskID)
+    }
+
+    /// Claims the destructive lifecycle of `task` for a public command, as
+    /// ``claimDestructiveLifecycle(taskID:checksRecoveryEvidence:)`` does.
+    ///
+    /// The claim records the task in the admission gate, also when it is
+    /// refused. A command can reach it after its task left the manager for
+    /// good — the task completed, or a cancellation finished, while the
+    /// command was suspended — and the gate has forgotten the task by then.
+    /// Such a command does nothing more with the task, so the record its
+    /// claim made would stay for as long as the manager lives. The registry
+    /// forgets a retired task again instead.
+    func claimDestructiveLifecycle(
+        of task: DownloadTask,
+        checksRecoveryEvidence: Bool = true
+    ) async -> Bool {
+        let claimed = await claimDestructiveLifecycle(
+            taskID: task.id,
+            checksRecoveryEvidence: checksRecoveryEvidence
+        )
+        await runtimeRegistry.forgetAdmissionIfRetired(task)
+        return claimed
     }
 
     func commitRecoveryProtectedTaskIDs(

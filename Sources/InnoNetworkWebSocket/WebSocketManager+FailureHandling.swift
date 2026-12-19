@@ -27,9 +27,47 @@ extension WebSocketManager {
                 taskIdentifier: taskIdentifier
             )
         else { return }
+        // Foundation reports one close frame on several routes: `didCloseWith`
+        // on the session's delegate queue, and the failure of every operation
+        // that was pending when the frame arrived (the receive loop's
+        // `receive()`, a heartbeat ping) from other executors. Whichever is
+        // reduced first detaches the runtime, so the rest are dropped as
+        // stale. Reduced as a transport failure, such an operation error
+        // discarded the close code and scheduled a reconnect even after a
+        // normal (1000) or terminal (1008) close.
+        //
+        // Foundation records the close on the URL task before it fails those
+        // operations, so an operation error on a task that holds a close code
+        // is that close: reduce what `didCloseWith` reports for it.
+        if let close = await recordedClose(of: callbackContext.task, taskIdentifier: taskIdentifier) {
+            await handleCloseHoldingLifecycleGate(
+                callbackContext: callbackContext,
+                closeCode: close.closeCode,
+                reason: close.reason
+            )
+            return
+        }
         await handleFailureHoldingLifecycleGate(
             callbackContext: callbackContext,
             closeDisposition: .transportFailure(error)
+        )
+    }
+
+    /// The close frame recorded on the URL task behind `taskIdentifier`, in
+    /// the form `WebSocketSessionDelegate` reports it from `didCloseWith`, or
+    /// `nil` when that connection has not been ended by a close frame.
+    func recordedClose(
+        of task: WebSocketTask,
+        taskIdentifier: Int
+    ) async -> (closeCode: WebSocketCloseCode, reason: String?)? {
+        guard let urlTask = await runtimeRegistry.urlTask(for: task.id),
+            urlTask.taskIdentifier == taskIdentifier
+        else { return nil }
+        let closeCode = urlTask.closeCode
+        guard closeCode != .invalid else { return nil }
+        return (
+            WebSocketCloseCode(closeCode),
+            WebSocketSessionDelegate.closeReasonText(urlTask.closeReason)
         )
     }
 

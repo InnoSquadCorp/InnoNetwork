@@ -297,6 +297,12 @@ package struct DownloadTransferCoordinator {
         )
         let displacedURLTask = await runtimeRegistry.register(urlTask: urlTask, for: task)
         displacedURLTask?.cancel()
+        // A start checks its task and then registers the attempt it made. A
+        // cancellation can run to its end in between: the task has left the
+        // manager and the gate has forgotten it, so nothing would drop the
+        // attempt opened above. The start goes on to find the task changed
+        // and cancels the attempt; its record goes here.
+        await runtimeRegistry.forgetAdmissionIfRetired(task)
     }
 
     package func resumeRestoredURLTask(
