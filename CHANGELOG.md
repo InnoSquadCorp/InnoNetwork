@@ -522,6 +522,10 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   normal closure (`1000`) or a close that must not reconnect, such as `1008`.
   The close code that Foundation records on the task now decides on either
   route.
+- End a `WebSocketEventRecorder` wait, such as
+  `waitForEvent(timeout:matching:)`, at once when its task is cancelled just
+  as the wait registers. That cancellation was missed, so the wait ran to its
+  full timeout before it threw `CancellationError`.
 
 ## [6.1.1] - 2026-10-07
 
