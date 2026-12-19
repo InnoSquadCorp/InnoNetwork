@@ -367,15 +367,21 @@ package final class DownloadCompletionAdmissionGate: Sendable {
     /// Drops the record of one attempt whose completion the manager
     /// discarded because no task owns it, such as a late completion of a task
     /// the gate forgot. Admitting that completion recorded the attempt again.
+    /// An attempt that a start opened for such a task is recorded too when
+    /// the gate could not forget the task at that moment, because another
+    /// completion of it was being staged; no lifecycle command closes that
+    /// attempt any more.
     ///
-    /// URLSession delivers one completion per attempt, so a closed attempt
-    /// that delivered has nothing left to refuse. Only that attempt goes: a
-    /// stage in progress, the task's journal, its other attempts and its
-    /// refusal of unknown attempts are kept.
+    /// URLSession delivers one completion per attempt, so an attempt that
+    /// delivered has nothing left to admit or refuse, whether it is closed,
+    /// still open or reserved by the watchdog; a reservation ends with it
+    /// and can no longer commit. Only that attempt goes: a stage in
+    /// progress, the task's journal, its other attempts and its refusal of
+    /// unknown attempts are kept.
     package func retireDeliveredAttempt(taskID: String, taskIdentifier: Int) {
         state.withLock { state in
             let key = AttemptKey(taskID: taskID, taskIdentifier: taskIdentifier)
-            guard case .some(.closed) = state[phase: key] else { return }
+            guard let phase = state[phase: key], phase != .staging else { return }
             state[phase: key] = nil
             state.heldReservations.remove(key)
         }

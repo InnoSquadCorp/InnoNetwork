@@ -20,13 +20,13 @@ extension DownloadManager {
         guard await waitForRestore() else { return }
         guard await runtimeRegistry.owns(task) else { return }
         await task.waitForFailureFinalization()
-        if !(await claimDestructiveLifecycle(taskID: task.id)) {
+        if !(await claimDestructiveLifecycle(of: task)) {
             // A completion journal owns the task. A failed commit's journal
             // is discarded, and a commit in progress wins. A retry may have
             // discarded an unusable journal meanwhile; the task is then
             // cancelled as usual, so the retry cannot start a transfer.
             guard await discardDeferredCommit(task, endingTask: true) == .notDeferred,
-                await claimDestructiveLifecycle(taskID: task.id)
+                await claimDestructiveLifecycle(of: task)
             else { return }
         }
         await task.endRestoredSuccessAdmission()
@@ -107,10 +107,10 @@ extension DownloadManager {
         var tasks: [DownloadTask] = []
         tasks.reserveCapacity(candidates.count)
         for task in candidates {
-            if await claimDestructiveLifecycle(taskID: task.id) {
+            if await claimDestructiveLifecycle(of: task) {
                 tasks.append(task)
             } else if await discardDeferredCommit(task, endingTask: true) == .notDeferred,
-                await claimDestructiveLifecycle(taskID: task.id)
+                await claimDestructiveLifecycle(of: task)
             {
                 // As in `cancel(_:)`: a failed commit's journal is discarded
                 // and a commit in progress wins; a journal a retry discarded

@@ -526,6 +526,11 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `waitForEvent(timeout:matching:)`, at once when its task is cancelled just
   as the wait registers. That cancellation was missed, so the wait ran to its
   full timeout before it threw `CancellationError`.
+- Keep no completion-admission record for a download that has left the
+  manager. A `retry(_:)` of a failed download that was cancelled, a
+  `pause(_:)` or `resume(_:)` that outlived the cancellation or completion of
+  its download, and an attempt created just as its download was cancelled
+  each recorded the download again, for the life of the manager.
 
 ## [6.1.1] - 2026-10-07
 

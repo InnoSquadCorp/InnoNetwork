@@ -317,4 +317,37 @@ struct DownloadCompletionAdmissionGateRaceTests {
         gate.finishStaging(taskID: staging, taskIdentifier: 9, journaled: true)
         #expect(gate.beginStaging(taskID: staging, taskIdentifier: 10) == false)
     }
+
+    @Test("Retiring a delivered attempt drops one that is still open or reserved")
+    func retiringDeliveredAttemptDropsOpenAndReservedAttempts() {
+        let gate = DownloadCompletionAdmissionGate()
+        // A start that raced the end of its task opens its attempt after the
+        // gate forgot the task. No lifecycle command closes that attempt any
+        // more, and it delivers nothing but its cancellation.
+        let opened = "retire-open-\(UUID().uuidString)"
+        gate.openAttempt(taskID: opened, taskIdentifier: 7)
+        #expect(gate.tracksAdmission(taskID: opened))
+        gate.retireDeliveredAttempt(taskID: opened, taskIdentifier: 7)
+        #expect(gate.tracksAdmission(taskID: opened) == false)
+
+        // The watchdog may hold a reservation on such an attempt. Retiring it
+        // ends the reservation: it no longer commits, and releasing it
+        // records nothing again.
+        let reserved = "retire-reserved-\(UUID().uuidString)"
+        gate.openAttempt(taskID: reserved, taskIdentifier: 8)
+        #expect(gate.reserveAttempt(taskID: reserved, taskIdentifier: 8))
+        gate.retireDeliveredAttempt(taskID: reserved, taskIdentifier: 8)
+        #expect(gate.tracksAdmission(taskID: reserved) == false)
+        #expect(gate.commitReservation(taskID: reserved, taskIdentifier: 8) == false)
+        gate.releaseReservation(taskID: reserved, taskIdentifier: 8)
+        #expect(gate.tracksAdmission(taskID: reserved) == false)
+
+        // Only that attempt goes: the task's other open attempt still
+        // delivers its file.
+        let other = "retire-sibling-\(UUID().uuidString)"
+        gate.openAttempt(taskID: other, taskIdentifier: 9)
+        gate.openAttempt(taskID: other, taskIdentifier: 10)
+        gate.retireDeliveredAttempt(taskID: other, taskIdentifier: 9)
+        #expect(gate.beginStaging(taskID: other, taskIdentifier: 10))
+    }
 }

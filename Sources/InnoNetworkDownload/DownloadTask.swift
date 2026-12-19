@@ -777,14 +777,21 @@ public actor DownloadTask: Identifiable {
     /// the task it may wait for a state callback, and that callback may be
     /// the very one that asked for the waiting retry.
     ///
-    /// - Returns: Whether the task is failed and this caller retries it.
+    /// A failed task whose retry a cancellation ended is not claimed: it
+    /// never runs again, so the caller has nothing to do for it and must not
+    /// claim its lifecycle either.
+    ///
+    /// - Returns: Whether the task is failed, may still be retried, and this
+    ///   caller retries it.
     func claimManualRetry() async -> Bool {
         while lifecycle.state == .failed, transitionClaims.manualRetryInProgress {
             await withCheckedContinuation { continuation in
                 transitionClaims.manualRetryWaiters.append(continuation)
             }
         }
-        guard lifecycle.state == .failed else { return false }
+        guard lifecycle.state == .failed,
+            !transitionClaims.manualRetryInvalidatedByCancellation
+        else { return false }
         transitionClaims.manualRetryInProgress = true
         return true
     }

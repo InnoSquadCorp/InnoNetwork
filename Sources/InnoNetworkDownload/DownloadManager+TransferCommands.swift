@@ -145,7 +145,7 @@ extension DownloadManager {
         // journal, completion wins and the still-registered task consumes the
         // queued journal event. Otherwise this closes the retired concrete
         // attempt before its mapping and resume state are finalized.
-        guard await claimDestructiveLifecycle(taskID: task.id, checksRecoveryEvidence: false) else {
+        guard await claimDestructiveLifecycle(of: task, checksRecoveryEvidence: false) else {
             return
         }
         await task.endRestoredSuccessAdmission()
@@ -233,7 +233,7 @@ extension DownloadManager {
         // is being committed. Completion owns that task; only a claim that
         // closes completion admission makes the outcome this pause's. The
         // pause inspected the recovery evidence before it began.
-        guard await claimDestructiveLifecycle(taskID: task.id, checksRecoveryEvidence: false) else {
+        guard await claimDestructiveLifecycle(of: task, checksRecoveryEvidence: false) else {
             return false
         }
         await task.endRestoredSuccessAdmission()
@@ -362,7 +362,7 @@ extension DownloadManager {
         // As with any resume issued before a pause has finished, do nothing
         // rather than resume against a record that is not `.paused` yet.
         guard !managerState.retryWaitPausingTaskIDs.contains(task.id) else { return }
-        guard await claimDestructiveLifecycle(taskID: task.id) else { return }
+        guard await claimDestructiveLifecycle(of: task) else { return }
         await task.endRestoredSuccessAdmission()
         guard admitsDownloadURL(task.url) else {
             await failureCoordinator.markTaskFailed(
