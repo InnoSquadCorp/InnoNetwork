@@ -113,6 +113,88 @@ struct WebSocketPeerCloseOrderingTests {
         #expect(await task.attemptedReconnectCount == 0)
     }
 
+    @Test(
+        "A ping failure below the missed-pong threshold on a connection the peer closed is that close",
+        arguments: peerCloses
+    )
+    func pingFailureBelowThresholdAfterPeerClose(_ peerClose: PeerClose) async throws {
+        let clock = TestClock()
+        let harness = StubMessagingHarness(
+            heartbeatInterval: 10,
+            pongTimeout: 30,
+            maxMissedPongs: 2,
+            reconnectDelay: 30,
+            maxReconnectAttempts: 3,
+            clock: clock
+        )
+        let task = try await harness.connectAndReady()
+        let recorder = WebSocketEventRecorder()
+        _ = await harness.manager.addEventListener(for: task) { event in
+            recorder.record(event)
+        }
+
+        // The heartbeat is the only sleeper on the clock: wake it for its
+        // first ping.
+        #expect(await clock.waitForWaiters(count: 1))
+        clock.advance(by: .seconds(10))
+        #expect(await waitForPingCount(1, on: harness.stubTask))
+
+        // The peer's close frame arrives while that ping is outstanding:
+        // Foundation records the close on the task and fails the ping. One
+        // failed ping is below `maxMissedPongs`, so it is no ping timeout,
+        // and without the recorded close it would be published as a missed
+        // pong while the task stayed connected.
+        harness.stubTask.recordClose(
+            peerClose.closeCode.urlSessionCloseCode,
+            reason: Data(Self.reason.utf8)
+        )
+        harness.stubTask.completePendingPong(with: Self.notConnected)
+
+        #expect(await harness.waitForTaskState(task, equals: peerClose.state, timeout: 2))
+        await expect(peerClose, on: task)
+        let sawDisconnected = try await recorder.waitForEvent(timeout: TestWaitBudget.upperBound(2.0)) { event in
+            if case .disconnected = event { return true }
+            return false
+        }
+        #expect(sawDisconnected)
+        #expect(recorder.errorEvents.isEmpty)
+
+        await harness.manager.disconnect(task)
+    }
+
+    @Test("A ping failure below the missed-pong threshold on an open connection stays a missed pong")
+    func pingFailureBelowThresholdWithoutCloseFrame() async throws {
+        let clock = TestClock()
+        let harness = StubMessagingHarness(
+            heartbeatInterval: 10,
+            pongTimeout: 30,
+            maxMissedPongs: 2,
+            reconnectDelay: 30,
+            maxReconnectAttempts: 3,
+            clock: clock
+        )
+        let task = try await harness.connectAndReady()
+        let recorder = WebSocketEventRecorder()
+        _ = await harness.manager.addEventListener(for: task) { event in
+            recorder.record(event)
+        }
+
+        #expect(await clock.waitForWaiters(count: 1))
+        clock.advance(by: .seconds(10))
+        #expect(await waitForPingCount(1, on: harness.stubTask))
+        harness.stubTask.completePendingPong(with: URLError(.timedOut))
+
+        let sawPingTimeout = try await recorder.waitForEvent(timeout: TestWaitBudget.upperBound(2.0)) { event in
+            if case .error(.pingTimeout) = event { return true }
+            return false
+        }
+        #expect(sawPingTimeout)
+        #expect(await task.state == .connected)
+        #expect(await task.closeCode == nil)
+
+        await harness.manager.disconnect(task)
+    }
+
     @Test("A receive failure on a connection no close frame ended stays a transport failure")
     func receiveFailureWithoutCloseFrame() async throws {
         let harness = StubMessagingHarness(reconnectDelay: 30, maxReconnectAttempts: 3)
@@ -174,6 +256,21 @@ struct WebSocketPeerCloseOrderingTests {
             await task.attemptedReconnectCount == peerClose.reconnectAttempts,
             sourceLocation: sourceLocation
         )
+    }
+
+    private func waitForPingCount(
+        _ count: Int,
+        on stubTask: StubWebSocketURLTask,
+        timeout: TimeInterval = 2.0
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(TestWaitBudget.upperBound(timeout))
+        while Date() < deadline {
+            if stubTask.pingCount >= count {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return stubTask.pingCount >= count
     }
 
     private func waitForLocalCloseFrame(

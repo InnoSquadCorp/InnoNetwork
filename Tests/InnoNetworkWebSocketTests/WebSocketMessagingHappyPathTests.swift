@@ -463,6 +463,7 @@ final class StubMessagingHarness: Sendable {
     init(
         heartbeatInterval: TimeInterval = 0,
         pongTimeout: TimeInterval = 10,
+        maxMissedPongs: Int = 1,
         reconnectDelay: TimeInterval = 0,
         maxReconnectAttempts: Int = 0,
         closeHandshakeTimeout: Duration = .seconds(3),
@@ -485,6 +486,7 @@ final class StubMessagingHarness: Sendable {
             configuration: WebSocketConfiguration(
                 heartbeatInterval: heartbeatInterval,
                 pongTimeout: pongTimeout,
+                maxMissedPongs: maxMissedPongs,
                 reconnectDelay: reconnectDelay,
                 maxReconnectAttempts: maxReconnectAttempts,
                 closeHandshakeTimeout: closeHandshakeTimeout

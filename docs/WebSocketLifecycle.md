@@ -90,7 +90,8 @@ manager ends the connection on whichever it handles first; the others are then
 stale.
 
 So an operation's failure is not taken at face value. Before the manager
-classifies one as `.transportFailure`, it reads
+classifies one as `.transportFailure`, or publishes a failed heartbeat ping as
+a missed pong (`.error(.pingTimeout)`), it reads
 `URLSessionWebSocketTask.closeCode`. Foundation records the close frame there
 before it fails those operations, and leaves `.invalid` for a connection that
 ended without one: a reset, an end of stream, an oversized message, a plain

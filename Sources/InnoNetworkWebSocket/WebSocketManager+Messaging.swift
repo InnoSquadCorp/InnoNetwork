@@ -180,25 +180,15 @@ extension WebSocketManager {
     /// notification. Cancellation-driven teardown is handled by the heartbeat
     /// loop itself; this check also suppresses transport errors that race a
     /// reconnect or terminal transition before cancellation becomes visible.
+    ///
+    /// - Returns: `false` when the heartbeat must stop: its runtime is no
+    ///   longer current, or the ping failed because the peer's close frame
+    ///   ended the connection.
     func publishHeartbeatErrorIfCurrent(
         task: WebSocketTask,
         generation: Int,
         urlTask: any WebSocketURLTask,
         error: WebSocketError
-    ) async -> Bool {
-        await publishHeartbeatEventIfCurrent(
-            .error(error),
-            task: task,
-            generation: generation,
-            urlTask: urlTask
-        )
-    }
-
-    private func publishHeartbeatEventIfCurrent(
-        _ event: WebSocketEvent,
-        task: WebSocketTask,
-        generation: Int,
-        urlTask: any WebSocketURLTask
     ) async -> Bool {
         guard await acquireTaskLifecycleGate(taskID: task.id) else { return false }
         defer { releaseTaskLifecycleGate(taskID: task.id) }
@@ -211,7 +201,19 @@ extension WebSocketManager {
             await runtimeRegistry.isCurrentHeartbeatWorker(for: task.id)
         else { return false }
 
-        await eventHub.publish(event, for: task.id)
+        // A ping that was outstanding when the peer's close frame arrived
+        // fails as well, and Foundation may report that before `didCloseWith`.
+        // Below the missed-pong threshold it would be published as a missed
+        // pong, an error in front of what can be a normal closure. Foundation
+        // records the close on the URL task before it fails the ping, so a
+        // task that holds a close code goes to the delegate-event queue, which
+        // reduces that close exactly as it does for a ping timeout.
+        guard urlTask.closeCode == .invalid else {
+            handlePingTimeout(taskIdentifier: urlTask.taskIdentifier)
+            return false
+        }
+
+        await eventHub.publish(.error(error), for: task.id)
         return true
     }
 
