@@ -124,6 +124,21 @@ extension WebSocketManager {
                 taskIdentifier: taskIdentifier
             )
         else { return }
+        await handleCloseHoldingLifecycleGate(
+            callbackContext: callbackContext,
+            closeCode: closeCode,
+            reason: reason
+        )
+    }
+
+    /// Reduces the close frame that ended the connection `callbackContext`
+    /// names. The caller holds this task's lifecycle gate; the effects of the
+    /// reduced transition release it.
+    func handleCloseHoldingLifecycleGate(
+        callbackContext: WebSocketRuntimeCallbackContext,
+        closeCode: WebSocketCloseCode,
+        reason: String?
+    ) async {
         let task = callbackContext.task
         let previousState = await task.state
         let isManualClose = await task.awaitingCloseHandshake

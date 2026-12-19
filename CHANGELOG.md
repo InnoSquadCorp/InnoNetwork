@@ -514,6 +514,14 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `.infinity` could not be scheduled, so the task stayed `.reconnecting` with
   nothing to end it. An infinite delay now waits as long as a timer can and
   ends with the reconnect window, and an infinite cap or window means none.
+- End a WebSocket task with the peer's close code when the failure of its
+  pending `receive()` or of a heartbeat ping is handled before the close
+  callback. Foundation reports one close frame on both routes and does not
+  order them. Handled first, the failure counted as a transport failure: the
+  close code and reason were lost and the task reconnected, also after a
+  normal closure (`1000`) or a close that must not reconnect, such as `1008`.
+  The close code that Foundation records on the task now decides on either
+  route.
 
 ## [6.1.1] - 2026-10-07
 

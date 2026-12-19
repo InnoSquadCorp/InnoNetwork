@@ -35,6 +35,8 @@ final class StubWebSocketURLTask: WebSocketURLTask, @unchecked Sendable {
         var cancelledReason: Data?
         var didCancelUnconditionally = false
         var maximumMessageSize: Int = 1 * 1024 * 1024
+        var recordedCloseCode: URLSessionWebSocketTask.CloseCode = .invalid
+        var recordedCloseReason: Data?
 
         var scriptedReceives: [Result<URLSessionWebSocketTask.Message, Error>] = []
         var pendingReceiveContinuations: [UUID: CheckedContinuation<URLSessionWebSocketTask.Message, Error>] = [:]
@@ -86,6 +88,16 @@ final class StubWebSocketURLTask: WebSocketURLTask, @unchecked Sendable {
     var maximumMessageSize: Int {
         get { stateLock.withLock { $0.maximumMessageSize } }
         set { stateLock.withLock { $0.maximumMessageSize = newValue } }
+    }
+
+    /// The close frame recorded with ``recordClose(_:reason:)``; `.invalid`
+    /// until then, as on a `URLSessionWebSocketTask` no close frame has ended.
+    var closeCode: URLSessionWebSocketTask.CloseCode {
+        stateLock.withLock { $0.recordedCloseCode }
+    }
+
+    var closeReason: Data? {
+        stateLock.withLock { $0.recordedCloseReason }
     }
 
     private let stateLock = OSAllocatedUnfairLock<State>(initialState: State())
@@ -245,6 +257,18 @@ final class StubWebSocketURLTask: WebSocketURLTask, @unchecked Sendable {
             }
         }
         resumePendingReceiveWaiters(delivery.1)
+    }
+
+    /// Records the close frame that ended the connection, the way Foundation
+    /// records it on the task before failing the pending `receive()` and
+    /// calling `didCloseWith`. `cancel(with:reason:)` deliberately does not
+    /// record one: Foundation keeps `.invalid` until the close this side
+    /// started has completed.
+    func recordClose(_ closeCode: URLSessionWebSocketTask.CloseCode, reason: Data? = nil) {
+        stateLock.withLock { state in
+            state.recordedCloseCode = closeCode
+            state.recordedCloseReason = reason
+        }
     }
 
     /// Completes the most recently queued ping with an optional error.

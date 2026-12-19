@@ -47,3 +47,5 @@ API breakage: func RequestExecutor.execute(_:configuration:requestBuilder:runtim
 API breakage: func RequestCoalescer.run(key:operation:) has parameter 1 type change from () async throws -> InnoNetwork.TransportResult to (InnoNetwork.TransportResult) -> Swift.Bool
 API breakage: func RequestCoalescer.run(key:operation:) has been renamed to func run(key:isShareable:operation:)
 API breakage: constructor DownloadRuntimeRegistry.init() has been removed
+API breakage: var WebSocketURLTask.closeCode has been added as a protocol requirement
+API breakage: var WebSocketURLTask.closeReason has been added as a protocol requirement
