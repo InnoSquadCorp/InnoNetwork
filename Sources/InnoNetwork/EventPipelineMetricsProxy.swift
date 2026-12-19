@@ -4,7 +4,19 @@ import os
 package final class EventPipelineMetricsReporterProxy: Sendable, EventPipelineMetricsReporting {
     package static let queueCapacity = 1_024
 
-    private let inputContinuation: AsyncStream<EventPipelineMetric>.Continuation
+    /// A metric with the time its hub reported it.
+    ///
+    /// The ingest task reads the queue later, and the clock may have moved by
+    /// then. Stamped at that point, a state reported in one emission window
+    /// would be aggregated in the next and take the one-per-second slot of
+    /// the state reported there, and the activity window would count from
+    /// the queue's delay instead of from the report.
+    private struct ReportedMetric: Sendable {
+        let metric: EventPipelineMetric
+        let reportedAt: Date
+    }
+
+    private let inputContinuation: AsyncStream<ReportedMetric>.Continuation
     private let outputContinuation: AsyncStream<EventPipelineMetric>.Continuation
     private let emitToOutput:
         @Sendable (EventPipelineMetric) -> AsyncStream<EventPipelineMetric>.Continuation.YieldResult
@@ -23,7 +35,7 @@ package final class EventPipelineMetricsReporterProxy: Sendable, EventPipelineMe
         clock: any InnoNetworkClock = SystemClock()
     ) {
         let queueCapacity = max(1, queueCapacity)
-        let input = AsyncStream<EventPipelineMetric>.makeStream(
+        let input = AsyncStream<ReportedMetric>.makeStream(
             bufferingPolicy: .bufferingNewest(queueCapacity)
         )
         let output = AsyncStream<EventPipelineMetric>.makeStream(
@@ -40,8 +52,8 @@ package final class EventPipelineMetricsReporterProxy: Sendable, EventPipelineMe
                 return result
             }
         let ingestTask = Task {
-            for await metric in input.stream {
-                let emittedMetrics = await aggregator.ingest(metric, now: clock.now())
+            for await reported in input.stream {
+                let emittedMetrics = await aggregator.ingest(reported.metric, now: reported.reportedAt)
                 for emittedMetric in emittedMetrics {
                     _ = emitToOutput(emittedMetric)
                 }
@@ -100,7 +112,7 @@ package final class EventPipelineMetricsReporterProxy: Sendable, EventPipelineMe
     }
 
     package func report(_ metric: EventPipelineMetric) {
-        let result = inputContinuation.yield(metric)
+        let result = inputContinuation.yield(ReportedMetric(metric: metric, reportedAt: clock.now()))
         if case .dropped = result {
             dropTracker.recordInputOverflow()
         }

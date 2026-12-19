@@ -532,6 +532,11 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   `pause(_:)` or `resume(_:)` that outlived the cancellation or completion of
   its download, and an attempt created just as its download was cancelled
   each recorded the download again, for the life of the manager.
+- Time event-pipeline state metrics by when the hub reported them, not by
+  when the metrics queue was read. With a lagging queue, a partition or
+  consumer state reported before a one-second emission window was emitted
+  inside it, and the state reported in that window was withheld as a
+  duplicate.
 
 ## [6.1.1] - 2026-10-07
 
