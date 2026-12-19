@@ -56,9 +56,11 @@ Test-only state injection is separated from production mutation via
 Whether a close or a failure moves the task to `reconnecting`, `disconnected` or
 `failed` is decided by
 [`WebSocketCloseDisposition`](../Sources/InnoNetworkWebSocket/WebSocketCloseDisposition.swift).
-A close frame from the peer that does not reconnect ends the task `disconnected`,
-whatever its code; the disposition tells a normal closure from a protocol or
-application failure. The mapping is:
+A close frame from the peer whose code is not retryable ends the task
+`disconnected`, whatever that code; the disposition tells a normal closure from
+a protocol or application failure. A disposition that reconnects ends the task
+`failed` instead once the reconnect budget (`maxReconnectAttempts` or
+`reconnectMaxTotalDuration`) is used up. The mapping is:
 
 | Disposition | Trigger | Next state |
 |-------------|---------|------------|
