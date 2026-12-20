@@ -330,9 +330,10 @@ struct DownloadCompletionAdmissionGateRaceTests {
         gate.retireDeliveredAttempt(taskID: opened, taskIdentifier: 7)
         #expect(gate.tracksAdmission(taskID: opened) == false)
 
-        // The watchdog may hold a reservation on such an attempt. Retiring it
-        // ends the reservation: it no longer commits, and releasing it
-        // records nothing again.
+        // The watchdog may hold a reservation on such an attempt. The
+        // reservation stays held, but the delivered completion owns the
+        // attempt now: the reservation no longer commits, and the watchdog's
+        // release drops it without recording the attempt again.
         let reserved = "retire-reserved-\(UUID().uuidString)"
         gate.openAttempt(taskID: reserved, taskIdentifier: 8)
         #expect(gate.reserveAttempt(taskID: reserved, taskIdentifier: 8))
