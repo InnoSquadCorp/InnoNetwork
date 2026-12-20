@@ -48,6 +48,49 @@ extension WebSocketManagerShutdownTests {
         #expect(await task.state == .failed)
         #expect(await harness.manager.task(withId: task.id) == nil)
     }
+
+    /// Shutdown invalidates the session before it ends pending pings, and
+    /// Foundation then fails the connection's pending ping and receive. The
+    /// ping's own failure and the receive loop can each end the ping before
+    /// shutdown does, so the call must not depend on which ends it first.
+    @Test("A ping that the session's invalidation fails throws the shutdown error")
+    func pingFailedByInvalidationThrowsShutdownError() async throws {
+        let harness = makeShutdownHarness(
+            configuration: WebSocketConfiguration(
+                heartbeatInterval: 0,
+                pongTimeout: 0,
+                reconnectDelay: 0,
+                maxReconnectAttempts: 0
+            )
+        )
+        harness.session.cancelTasksOnInvalidation()
+        let urlTask = StubWebSocketURLTask(taskIdentifier: 9_203)
+        harness.session.enqueue(urlTask)
+
+        let task = await harness.manager.connect(
+            url: URL(string: "wss://example.invalid/invalidated-ping")!
+        )
+        let taskIdentifier = try #require(
+            await waitForWebSocketRuntimeTaskIdentifier(manager: harness.manager, task: task)
+        )
+        harness.manager.handleConnected(taskIdentifier: taskIdentifier, protocolName: nil)
+        #expect(await waitForWebSocketState(task) { $0 == .connected })
+        #expect(await urlTask.waitForPendingReceiveCount(1))
+
+        let ping = PendingPing(manager: harness.manager, task: task)
+        #expect(await waitForCondition(timeout: 1.0) { urlTask.hasPendingPong })
+
+        let shutdown = Task { await harness.manager.shutdown() }
+        #expect(await harness.session.waitForInvalidation())
+        #expect(urlTask.didCancelUnconditionally)
+
+        #expect(await ping.finishes(within: 2.0))
+        #expect(await ping.error == WebSocketManager.managerShutdownError())
+
+        harness.callbacks.handleInvalidation(nil)
+        await shutdown.value
+        #expect(await task.state == .failed)
+    }
 }
 
 extension WebSocketManagerShutdownTests {

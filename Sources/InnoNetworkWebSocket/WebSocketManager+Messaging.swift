@@ -86,7 +86,10 @@ extension WebSocketManager {
     /// frame, a disconnect or a reconnect — with
     /// ``WebSocketError/disconnected(_:)``, and when the manager shuts down,
     /// with its shutdown error. Neither is published as an `.error(_:)`: the
-    /// lifecycle reports how the connection ended.
+    /// lifecycle reports how the connection ended. Once ``shutdown()`` has
+    /// begun, a call that does not succeed throws the shutdown error, even
+    /// when the session's invalidation failed its connection and ended the
+    /// ping first.
     ///
     /// - Throws: ``WebSocketError/disconnected(_:)`` when `task` is not
     ///   connected, ``WebSocketError/connectionFailed(_:)`` once the manager
@@ -116,8 +119,15 @@ extension WebSocketManager {
                 context: pongContext
             )
         case .failure(let error):
+            // Shutdown marks the manager before it invalidates the session,
+            // and invalidation fails the connection's pending receive and
+            // ping. Either can end this ping before shutdown ends it, so the
+            // mark, not the first to end the ping, decides the error.
+            if isShutdown {
+                throw Self.managerShutdownError()
+            }
             // The registry ended the wait: the connection's runtime was torn
-            // down, or the manager shut down. The lifecycle reports that end.
+            // down. The lifecycle reports that end.
             if error is CancellationError, let endingError = wait.endingError {
                 throw endingError
             }

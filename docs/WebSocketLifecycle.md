@@ -111,7 +111,9 @@ failure: a manager callback such as `onConnected` can be awaiting the ping
 while the manager's delegate events wait for that callback. Tearing a
 connection's runtime down — on a close, a failure, a disconnect or a
 reconnect — ends the rest the same way, and `shutdown()` ends any left with the
-manager's shutdown error before it waits for anything. None of these is
+manager's shutdown error before it waits for anything. Once shutdown has begun,
+a pending `ping(_:)` throws that shutdown error even when the session's
+invalidation failed its connection and ended the ping first. None of these is
 published as an `.error(_:)`: the lifecycle reports how the connection ended.
 
 ## Auto-reconnect invariants
