@@ -27,14 +27,15 @@ extension WebSocketManager {
                 taskIdentifier: taskIdentifier
             )
         else { return }
-        // Foundation reports one close frame on several routes: `didCloseWith`
-        // on the session's delegate queue, and the failure of every operation
-        // that was pending when the frame arrived (the receive loop's
-        // `receive()`, a heartbeat ping) from other executors. Whichever is
-        // reduced first detaches the runtime, so the rest are dropped as
-        // stale. Reduced as a transport failure, such an operation error
-        // discarded the close code and scheduled a reconnect even after a
-        // normal (1000) or terminal (1008) close.
+        // Foundation reports one close frame on more than one route:
+        // `didCloseWith` on the session's delegate queue, and the failure of
+        // the receive loop's pending `receive()` from another executor. A
+        // heartbeat ping can fail on that connection too: its pong timeout can
+        // fire before the close is handled, and Foundation occasionally fails
+        // the ping. Whichever is reduced first detaches the runtime, so the
+        // rest are dropped as stale. Reduced as a transport failure, such an
+        // operation error discarded the close code and scheduled a reconnect
+        // even after a normal (1000) or terminal (1008) close.
         //
         // Foundation records the close on the URL task before it fails those
         // operations, so an operation error on a task that holds a close code

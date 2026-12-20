@@ -262,13 +262,15 @@ extension WebSocketManager {
             await runtimeRegistry.isCurrentHeartbeatWorker(for: task.id)
         else { return false }
 
-        // A ping that was outstanding when the peer's close frame arrived
-        // fails as well, and Foundation may report that before `didCloseWith`.
-        // Below the missed-pong threshold it would be published as a missed
-        // pong, an error in front of what can be a normal closure. Foundation
-        // records the close on the URL task before it fails the ping, so a
-        // task that holds a close code goes to the delegate-event queue, which
-        // reduces that close exactly as it does for a ping timeout.
+        // A ping can fail on a connection whose close frame has arrived but
+        // whose close is not handled yet: its pong timeout can fire in that
+        // window, and Foundation sometimes fails such a ping (it usually
+        // drops its handler, and the teardown cancels the heartbeat). Below
+        // the missed-pong threshold it would be published as a missed pong,
+        // an error in front of what can be a normal closure. Foundation
+        // records the close on the URL task first, so a task that holds a
+        // close code goes to the delegate-event queue, which reduces that
+        // close exactly as it does for a ping timeout.
         guard urlTask.closeCode == .invalid else {
             handlePingTimeout(taskIdentifier: urlTask.taskIdentifier)
             return false

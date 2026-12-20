@@ -170,13 +170,15 @@ package struct WebSocketHeartbeatCoordinator {
                             onPingTimeout(urlTask.taskIdentifier)
                             break
                         }
-                        // Always surface a failed heartbeat as `.pingTimeout` so
-                        // observers see one event per missed pong, regardless of
-                        // whether the underlying error matches the classifier.
-                        // Silently swallowing unclassified errors hid mid-link
-                        // failures (e.g. `URLError.badServerResponse` from a
-                        // misbehaving proxy) until the missed-pong threshold
-                        // tripped, which broke alerting on flaky paths.
+                        // Surface a failed heartbeat below the threshold as
+                        // `.pingTimeout`, whatever its error, so observers see
+                        // one event per missed pong. Silently swallowing
+                        // unclassified errors hid mid-link failures (e.g.
+                        // `URLError.badServerResponse` from a misbehaving proxy)
+                        // until the missed-pong threshold tripped, which broke
+                        // alerting on flaky paths. The manager's `onPingError`
+                        // publishes nothing for a ping on a connection that the
+                        // peer's close frame ended; it handles that close.
                         if let onPingError {
                             guard await onPingError(task, urlTask, .pingTimeout) else { break }
                         } else {

@@ -116,7 +116,8 @@ public struct WebSocketConfiguration: Sendable {
     /// Set to `0` to disable heartbeat.
     package let heartbeatInterval: TimeInterval
     /// Maximum time in seconds to wait for each pong response.
-    /// Negative values are clamped to `0`.
+    /// Negative values are clamped to `0`, which sets no limit: a ping then
+    /// waits until its pong arrives or its connection ends.
     package let pongTimeout: TimeInterval
     /// Number of consecutive missed pongs tolerated before declaring ping timeout.
     /// Values lower than `1` are clamped to `1`.

@@ -84,22 +84,31 @@ drive an explicit reconnect from your own policy.
 
 Foundation reports a peer's close frame on more than one route and does not
 order them: `urlSession(_:webSocketTask:didCloseWith:reason:)` on the delegate
-queue, and the failure of every operation that was pending when the frame
-arrived — the `receive()` the manager keeps open, and a heartbeat ping. The
-manager ends the connection on whichever it handles first; the others are then
-stale.
+queue, and the failure of the `receive()` the manager keeps open. A ping that
+was pending when the frame arrived usually never completes, because Foundation
+drops its handler, but its pong timeout can fire before the close is handled,
+and Foundation occasionally fails it. The manager ends the connection on
+whichever it handles first; the others are then stale.
 
 So an operation's failure is not taken at face value. Before the manager
-classifies one as `.transportFailure`, or publishes a failed heartbeat ping as
-a missed pong (`.error(.pingTimeout)`), it reads
-`URLSessionWebSocketTask.closeCode`. Foundation records the close frame there
-before it fails those operations, and leaves `.invalid` for a connection that
-ended without one: a reset, an end of stream, an oversized message, a plain
-cancellation. A recorded code is handled as the close it is, with the
-disposition and state that `didCloseWith` gives it, so a normal closure or a
-policy violation never turns into a reconnect because its callbacks arrived in
-the other order. While the task is `disconnecting`, it completes the manual
-close.
+classifies one as `.transportFailure`, or publishes a failed ping as an error —
+a heartbeat ping as a missed pong (`.error(.pingTimeout)`), a `ping(_:)` as its
+paired `.error(_:)` — it reads `URLSessionWebSocketTask.closeCode`. Foundation
+records the close frame there before it fails those operations, and leaves
+`.invalid` for a connection that ended without one: a reset, an end of stream,
+an oversized message, a plain cancellation. A recorded code is handled as the
+close it is, with the disposition and state that `didCloseWith` gives it, so a
+normal closure or a policy violation never turns into a reconnect because its
+callbacks arrived in the other order. While the task is `disconnecting`, it
+completes the manual close. A `ping(_:)` that fails this way throws
+`WebSocketError.disconnected(nil)`.
+
+Since a pending ping may never complete, nothing waits for it once its
+connection is over. Tearing a connection's runtime down — on a close, a
+failure, a disconnect or a reconnect — ends a pending `ping(_:)` with
+`WebSocketError.disconnected(nil)`, and `shutdown()` ends one with the
+manager's shutdown error before it waits for its operations. Neither is
+published as an `.error(_:)`: the lifecycle reports how the connection ended.
 
 ## Auto-reconnect invariants
 
@@ -227,10 +236,18 @@ complete `.disconnected` cleanup.
 3. On pong: attempts to publish `.pong(context)` before invoking the
    snapshotted manager handler. Read `context.roundTrip` for RTT measured
    against `dispatchedAt` using `ContinuousClock`.
-4. On timeout: queues a heartbeat timeout delegate event, preserving FIFO ordering with
-   Foundation open/close/error delegate callbacks. After `maxMissedPongs` consecutive
-   timeouts the manager surfaces `WebSocketError.pingTimeout` and transitions to either
-   `reconnecting` or `failed` per the reconnect policy.
+4. On timeout or failure: below `maxMissedPongs` consecutive misses, publishes
+   `.error(.pingTimeout)` and keeps the heartbeat going. The miss that reaches
+   `maxMissedPongs` queues a heartbeat timeout delegate event instead, preserving FIFO
+   ordering with Foundation open/close/error delegate callbacks; the manager then
+   surfaces `WebSocketError.pingTimeout` and transitions to either `reconnecting` or
+   `failed` per the reconnect policy. A ping on a connection whose close frame from
+   the peer has arrived counts as no miss: it queues the same event, and the manager
+   handles that close instead (see "One close frame, several callbacks").
+
+A `pongTimeout` of `0` sets no limit: a ping waits for its pong until the pong
+arrives or the connection ends. The heartbeat then never detects a peer that
+stopped answering, and sends no further ping on that connection while it waits.
 
 The `attemptNumber` is per-connection (1-indexed) and resets across reconnects so dashboards
 can filter "this socket lost N consecutive pongs".
