@@ -501,6 +501,11 @@ public actor WebSocketManager {
         if let consumerTask {
             await consumerTask.value
         }
+        // Pending explicit pings are tracked operations, and one can wait
+        // without end: Foundation does not complete a ping that the end of
+        // its connection overtook, and a `pongTimeout` of 0 sets no limit.
+        // Shutdown tears every connection down anyway, so end them first.
+        await runtimeRegistry.endExplicitPingsForShutdown(throwing: Self.managerShutdownError())
         await waitForShutdownTrackedOperationsToDrain()
 
         // Atomically flip the registry into a "no new tasks" state and capture

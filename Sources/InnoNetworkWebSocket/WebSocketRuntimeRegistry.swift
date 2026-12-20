@@ -122,6 +122,17 @@ private struct WebSocketWorkerState {
     }
 }
 
+/// Actor-owned explicit pings waiting on a connection's runtime, by
+/// logical task.
+private struct WebSocketExplicitPingState {
+    var waits: [String: [ObjectIdentifier: WebSocketExplicitPingWait]] = [:]
+    var isAdmissionClosed = false
+
+    mutating func detachAll(for taskID: String) -> [WebSocketExplicitPingWait] {
+        waits.removeValue(forKey: taskID).map { Array($0.values) } ?? []
+    }
+}
+
 /// Actor-owned callback handlers and their shutdown-drain bookkeeping.
 private struct WebSocketCallbackDrainState {
     var onConnected: (@Sendable (WebSocketTask, String?) async -> Void)?
@@ -174,6 +185,7 @@ package actor WebSocketRuntimeRegistry {
     private var runtime = WebSocketTaskRuntimeState()
     private var workers = WebSocketWorkerState()
     private var callbacks = WebSocketCallbackDrainState()
+    private var explicitPings = WebSocketExplicitPingState()
 
     package init() {}
 
@@ -545,10 +557,16 @@ package actor WebSocketRuntimeRegistry {
         // workers is still unwinding; retaining dictionary lookups across
         // those awaits could otherwise remove the newly installed workers.
         let detachedWorkers = workers.detachAll(for: taskId)
+        // Foundation does not complete a ping that the end of its connection
+        // overtook, so the explicit pings waiting on this runtime end here.
+        let endedPings = explicitPings.detachAll(for: taskId)
 
         urlTask?.cancel()
         for worker in detachedWorkers {
             worker.task.cancel()
+        }
+        for wait in endedPings {
+            wait.end(throwing: .disconnected(nil))
         }
 
         await withTaskGroup(of: Void.self) { group in
@@ -558,6 +576,42 @@ package actor WebSocketRuntimeRegistry {
                 }
             }
             await group.waitForAll()
+        }
+    }
+
+    /// Registers an explicit ping that waits on the runtime `urlTask` belongs
+    /// to, so that tearing that runtime down ends the wait.
+    ///
+    /// - Returns: `false` when that runtime is no longer installed, or
+    ///   shutdown has ended explicit pings. The ping must not be sent then.
+    func registerExplicitPing(
+        _ wait: WebSocketExplicitPingWait,
+        for taskId: String,
+        urlTask: any WebSocketURLTask
+    ) -> Bool {
+        guard !explicitPings.isAdmissionClosed,
+            let currentURLTask = runtime.taskIDToURLTask[taskId],
+            currentURLTask === urlTask
+        else { return false }
+        explicitPings.waits[taskId, default: [:]][ObjectIdentifier(wait)] = wait
+        return true
+    }
+
+    func unregisterExplicitPing(_ wait: WebSocketExplicitPingWait, for taskId: String) {
+        guard var taskWaits = explicitPings.waits[taskId] else { return }
+        taskWaits.removeValue(forKey: ObjectIdentifier(wait))
+        explicitPings.waits[taskId] = taskWaits.isEmpty ? nil : taskWaits
+    }
+
+    /// Ends every pending explicit ping with `error` and refuses later ones.
+    /// Shutdown calls this before it waits for its tracked operations, which
+    /// include those pings.
+    func endExplicitPingsForShutdown(throwing error: WebSocketError) {
+        explicitPings.isAdmissionClosed = true
+        let waits = explicitPings.waits.values.flatMap(\.values)
+        explicitPings.waits.removeAll(keepingCapacity: false)
+        for wait in waits {
+            wait.end(throwing: error)
         }
     }
 

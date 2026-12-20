@@ -1,0 +1,167 @@
+import Foundation
+import InnoNetworkTestSupport
+import Testing
+import os
+
+@testable import InnoNetwork
+@testable import InnoNetworkWebSocket
+
+/// Foundation does not complete a ping that is pending when the peer's close
+/// frame ends the connection: it drops the ping's handler, even when the
+/// session is invalidated. `StubWebSocketURLTask` behaves the same way, since
+/// it completes a ping only when a test says so. `ping(_:)` therefore has to
+/// end its own wait when the connection's runtime goes.
+@Suite("WebSocket explicit ping end")
+struct WebSocketExplicitPingEndTests {
+    struct PeerClose: Sendable, CustomTestStringConvertible {
+        let pongTimeout: TimeInterval
+        let closeCode: URLSessionWebSocketTask.CloseCode
+        let state: WebSocketState
+
+        var testDescription: String {
+            "pongTimeout \(pongTimeout), close \(closeCode.rawValue) → \(state)"
+        }
+    }
+
+    /// ECONNABORTED, which Foundation reported on the rare occasions it failed
+    /// a ping that a close frame from the peer had overtaken.
+    private static let connectionAborted = NSError(domain: NSPOSIXErrorDomain, code: 53)
+
+    @Test(
+        "A pending ping ends with .disconnected when the peer's close ends its connection",
+        arguments: [
+            PeerClose(pongTimeout: 0, closeCode: .normalClosure, state: .disconnected),
+            PeerClose(pongTimeout: 10, closeCode: .normalClosure, state: .disconnected),
+            PeerClose(pongTimeout: 0, closeCode: .goingAway, state: .reconnecting),
+        ]
+    )
+    func pendingPingEndsWithPeerClose(_ peerClose: PeerClose) async throws {
+        let harness = StubMessagingHarness(
+            pongTimeout: peerClose.pongTimeout,
+            reconnectDelay: 30,
+            maxReconnectAttempts: 3
+        )
+        let task = try await harness.connectAndReady()
+        let recorder = WebSocketEventCollector()
+        let subscription = await harness.manager.addEventListener(for: task) { event in
+            recorder.record(event)
+        }
+
+        let ping = PendingPing(manager: harness.manager, task: task)
+        #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
+
+        // The close frame arrives in place of the pong. The stub, like
+        // Foundation, never completes the ping.
+        harness.stubTask.recordClose(peerClose.closeCode)
+        harness.manager.handleDisconnected(
+            taskIdentifier: harness.stubTaskIdentifier,
+            closeCode: WebSocketCloseCode(peerClose.closeCode),
+            reason: nil
+        )
+
+        #expect(await ping.finishes(within: 2.0))
+        #expect(await ping.error == .disconnected(nil))
+        #expect(await harness.waitForTaskState(task, equals: peerClose.state, timeout: 2.0))
+        #expect(await harness.manager.coordinationState.activeShutdownTrackedOperationCount == 0)
+        #expect(!recorder.snapshot().contains { if case .error = $0 { true } else { false } })
+
+        await harness.manager.removeEventListener(subscription)
+        await harness.tearDown(task: task)
+    }
+
+    @Test("A ping that fails on a connection the peer closed publishes no error")
+    func pingFailingAfterPeerClosePublishesNoError() async throws {
+        let harness = StubMessagingHarness(pongTimeout: 10)
+        let task = try await harness.connectAndReady()
+        let recorder = WebSocketEventCollector()
+        let subscription = await harness.manager.addEventListener(for: task) { event in
+            recorder.record(event)
+        }
+
+        let ping = PendingPing(manager: harness.manager, task: task)
+        #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
+
+        // Foundation records the close frame on the task, then fails the
+        // ping before the close callback is handled.
+        harness.stubTask.recordClose(.normalClosure)
+        harness.stubTask.completePendingPong(with: Self.connectionAborted)
+
+        #expect(await ping.finishes(within: 2.0))
+        #expect(await ping.error == .disconnected(nil))
+        #expect(
+            !(await observesCondition(during: 0.2) {
+                recorder.snapshot().contains { if case .error = $0 { true } else { false } }
+            })
+        )
+
+        harness.manager.handleDisconnected(
+            taskIdentifier: harness.stubTaskIdentifier,
+            closeCode: .normalClosure,
+            reason: nil
+        )
+        #expect(await harness.waitForTaskState(task, equals: .disconnected, timeout: 2.0))
+        #expect(!recorder.snapshot().contains { if case .error = $0 { true } else { false } })
+
+        await harness.manager.removeEventListener(subscription)
+        await harness.tearDown(task: task)
+    }
+
+    @Test("Cancelling the caller ends a ping that has no pong timeout")
+    func callerCancellationEndsUnlimitedPing() async throws {
+        let harness = StubMessagingHarness(pongTimeout: 0)
+        let task = try await harness.connectAndReady()
+
+        let ping = PendingPing(manager: harness.manager, task: task)
+        #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
+        ping.cancel()
+
+        #expect(await ping.finishes(within: 2.0))
+        #expect(await ping.error == .cancelled)
+        #expect(await task.state == .connected)
+
+        await harness.tearDown(task: task)
+    }
+}
+
+/// A `ping(_:)` call running in a task of its own.
+///
+/// A ping that never finishes is cancelled once a test stops waiting for it,
+/// so a regression fails the test instead of hanging it.
+final class PendingPing: Sendable {
+    private let task: Task<WebSocketError?, Never>
+    private let isFinished: OSAllocatedUnfairLock<Bool>
+
+    init(manager: WebSocketManager, task webSocketTask: WebSocketTask) {
+        let isFinished = OSAllocatedUnfairLock(initialState: false)
+        self.isFinished = isFinished
+        self.task = Task {
+            defer { isFinished.withLock { $0 = true } }
+            do throws(WebSocketError) {
+                try await manager.ping(webSocketTask)
+                return nil
+            } catch {
+                return error
+            }
+        }
+    }
+
+    /// Waits for the ping to finish, and cancels it when it does not.
+    func finishes(within timeout: TimeInterval) async -> Bool {
+        let didFinish = await waitForCondition(timeout: timeout) { [isFinished] in
+            isFinished.withLock { $0 }
+        }
+        if !didFinish {
+            task.cancel()
+        }
+        return didFinish
+    }
+
+    /// The error the ping threw, or `nil` when it succeeded.
+    var error: WebSocketError? {
+        get async { await task.value }
+    }
+
+    func cancel() {
+        task.cancel()
+    }
+}

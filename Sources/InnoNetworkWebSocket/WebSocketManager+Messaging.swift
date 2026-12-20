@@ -73,15 +73,38 @@ extension WebSocketManager {
         return (generation, urlTask)
     }
 
+    /// Sends a ping on `task`'s connection and waits for its pong.
+    ///
+    /// Publishes `.ping` before the frame goes out and `.pong` when the pong
+    /// arrives. Without a pong within the `pongTimeout` of
+    /// ``WebSocketLivenessPack``, the call throws
+    /// ``WebSocketError/pingTimeout``; a `pongTimeout` of `0` waits without a
+    /// limit. A transport failure throws its mapped error. Either failure is
+    /// published as a paired `.error(_:)` first.
+    ///
+    /// The wait also ends when the connection does — by the peer's close
+    /// frame, a disconnect or a reconnect — with
+    /// ``WebSocketError/disconnected(_:)``, and when the manager shuts down,
+    /// with its shutdown error. Neither is published as an `.error(_:)`: the
+    /// lifecycle reports how the connection ended.
+    ///
+    /// - Throws: ``WebSocketError/disconnected(_:)`` when `task` is not
+    ///   connected, ``WebSocketError/connectionFailed(_:)`` once the manager
+    ///   has shut down, and ``WebSocketError/cancelled`` when the calling task
+    ///   is cancelled.
     public func ping(_ task: WebSocketTask) async throws(WebSocketError) {
         guard beginShutdownTrackedOperation() else {
             throw Self.managerShutdownError()
         }
         defer { finishShutdownTrackedOperation() }
 
-        let (generation, urlTask, context) = try await preparePing(task)
-        do {
-            try await heartbeatCoordinator.sendPing(urlTask, timeout: configuration.pongTimeout)
+        let wait = WebSocketExplicitPingWait()
+        let (generation, urlTask, context) = try await preparePing(task, wait: wait)
+        let result = await sendExplicitPing(on: urlTask, wait: wait)
+        await runtimeRegistry.unregisterExplicitPing(wait, for: task.id)
+
+        switch result {
+        case .success:
             let pongContext = WebSocketPongContext(
                 attemptNumber: context.attemptNumber,
                 roundTrip: ContinuousClock.now - context.dispatchedAt
@@ -92,7 +115,19 @@ extension WebSocketManager {
                 urlTask: urlTask,
                 context: pongContext
             )
-        } catch {
+        case .failure(let error):
+            // The registry ended the wait: the connection's runtime was torn
+            // down, or the manager shut down. The lifecycle reports that end.
+            if error is CancellationError, let endingError = wait.endingError {
+                throw endingError
+            }
+            // The peer's close frame ended the connection first. Foundation
+            // records it on the URL task before it fails the ping, and the
+            // pong timeout can fire before that close is handled. The
+            // lifecycle reports the close, so this is no ping error.
+            if !(error is CancellationError), urlTask.closeCode != .invalid {
+                throw WebSocketError.disconnected(nil)
+            }
             let wsError = Self.mapWebSocketError(error)
             await publishPingErrorIfCurrent(
                 task: task,
@@ -104,8 +139,28 @@ extension WebSocketManager {
         }
     }
 
+    /// Sends the ping in a task of its own, which `wait` lets the registry
+    /// cancel, and forwards the caller's cancellation to it.
+    private func sendExplicitPing(
+        on urlTask: any WebSocketURLTask,
+        wait: WebSocketExplicitPingWait
+    ) async -> Result<Void, any Error> {
+        let coordinator = heartbeatCoordinator
+        let pongTimeout = configuration.pongTimeout
+        let pingTask = Task {
+            try await coordinator.sendPing(urlTask, timeout: pongTimeout)
+        }
+        wait.attach(pingTask)
+        return await withTaskCancellationHandler {
+            await pingTask.result
+        } onCancel: {
+            pingTask.cancel()
+        }
+    }
+
     private func preparePing(
-        _ task: WebSocketTask
+        _ task: WebSocketTask,
+        wait: WebSocketExplicitPingWait
     ) async throws(WebSocketError) -> (Int, any WebSocketURLTask, WebSocketPingContext) {
         guard await acquireTaskLifecycleGate(taskID: task.id) else { throw WebSocketError.cancelled }
         defer { releaseTaskLifecycleGate(taskID: task.id) }
@@ -116,6 +171,12 @@ extension WebSocketManager {
             let attempt = await task.nextConnectedPingAttempt()
         else {
             throw WebSocketError.disconnected(nil)
+        }
+        // A runtime torn down since the check above refuses the registration,
+        // and so does shutdown, so every registered wait is ended by whatever
+        // removes its runtime.
+        guard await runtimeRegistry.registerExplicitPing(wait, for: task.id, urlTask: urlTask) else {
+            throw isShutdown ? Self.managerShutdownError() : WebSocketError.disconnected(nil)
         }
         let context = WebSocketPingContext(attemptNumber: attempt, dispatchedAt: .now)
         await eventHub.publish(.ping(context), for: task.id)
