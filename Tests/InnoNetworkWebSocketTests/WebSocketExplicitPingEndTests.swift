@@ -165,3 +165,72 @@ final class PendingPing: Sendable {
         task.cancel()
     }
 }
+
+extension WebSocketExplicitPingEndTests {
+
+    /// ENOTCONN, which Foundation reports for the pending `receive()` when a
+    /// close frame from the peer ends the connection.
+    private static let notConnected = NSError(domain: NSPOSIXErrorDomain, code: 57)
+
+    /// The delegate-event consumer awaits the `onConnected` handler, and the
+    /// receive failure that reports the peer's close queues behind it. A
+    /// handler waiting on a ping with no pong timeout would hold that queue
+    /// for good unless the receive loop ends the ping itself.
+    @Test("A ping an onConnected handler awaits ends when the peer's close fails the receive")
+    func pingAwaitedByConnectedHandlerEndsWithPeerClose() async throws {
+        let harness = StubMessagingHarness(
+            pongTimeout: 0,
+            reconnectDelay: 30,
+            maxReconnectAttempts: 3
+        )
+        let handlerPingErrors = OSAllocatedUnfairLock<[WebSocketError?]>(initialState: [])
+        let handlerReturned = OSAllocatedUnfairLock(initialState: false)
+        let manager = harness.manager
+        await manager.setOnConnectedHandler { task, _ in
+            // The second ping goes out while the failed connection is still
+            // installed: the queued failure waits for this handler.
+            for _ in 0..<2 {
+                do throws(WebSocketError) {
+                    try await manager.ping(task)
+                    handlerPingErrors.withLock { $0.append(nil) }
+                } catch {
+                    handlerPingErrors.withLock { $0.append(error) }
+                }
+            }
+            handlerReturned.withLock { $0 = true }
+        }
+
+        let task = try await harness.connectAndReady()
+        #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
+        #expect(await harness.stubTask.waitForPendingReceiveCount(1))
+        let recorder = WebSocketEventCollector()
+        let subscription = await manager.addEventListener(for: task) { event in
+            recorder.record(event)
+        }
+
+        // The peer's close frame arrives: Foundation records it on the task,
+        // fails the pending receive() and drops the ping's handler.
+        harness.stubTask.recordClose(.normalClosure)
+        harness.stubTask.scriptReceive(.failure(Self.notConnected))
+
+        let didReturn = await waitForCondition(timeout: 2.0) {
+            handlerReturned.withLock { $0 }
+        }
+        #expect(didReturn)
+        if !didReturn {
+            // Unblock the handler so a regression fails instead of hanging.
+            harness.stubTask.completePendingPong(with: Self.notConnected)
+            if await waitForCondition(timeout: 0.5, { harness.stubTask.hasPendingPong }) {
+                harness.stubTask.completePendingPong(with: Self.notConnected)
+            }
+        }
+        // The pending ping ends, and the next one is refused at once.
+        #expect(handlerPingErrors.withLock { $0 } == [.disconnected(nil), .disconnected(nil)])
+        #expect(await harness.waitForTaskState(task, equals: .disconnected, timeout: 2.0))
+        #expect(!recorder.snapshot().contains { if case .error = $0 { true } else { false } })
+
+        await manager.setOnConnectedHandler(nil)
+        await manager.removeEventListener(subscription)
+        await harness.tearDown(task: task)
+    }
+}

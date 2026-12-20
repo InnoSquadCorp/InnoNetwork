@@ -126,6 +126,9 @@ private struct WebSocketWorkerState {
 /// logical task.
 private struct WebSocketExplicitPingState {
     var waits: [String: [ObjectIdentifier: WebSocketExplicitPingWait]] = [:]
+    /// The installed URL task of each logical task whose connection the
+    /// receive loop saw fail, until its runtime is torn down.
+    var failedURLTasks: [String: ObjectIdentifier] = [:]
     var isAdmissionClosed = false
 
     mutating func detachAll(for taskID: String) -> [WebSocketExplicitPingWait] {
@@ -560,6 +563,7 @@ package actor WebSocketRuntimeRegistry {
         // Foundation does not complete a ping that the end of its connection
         // overtook, so the explicit pings waiting on this runtime end here.
         let endedPings = explicitPings.detachAll(for: taskId)
+        explicitPings.failedURLTasks[taskId] = nil
 
         urlTask?.cancel()
         for worker in detachedWorkers {
@@ -591,10 +595,30 @@ package actor WebSocketRuntimeRegistry {
     ) -> Bool {
         guard !explicitPings.isAdmissionClosed,
             let currentURLTask = runtime.taskIDToURLTask[taskId],
-            currentURLTask === urlTask
+            currentURLTask === urlTask,
+            explicitPings.failedURLTasks[taskId] != ObjectIdentifier(urlTask)
         else { return false }
         explicitPings.waits[taskId, default: [:]][ObjectIdentifier(wait)] = wait
         return true
+    }
+
+    /// Ends the explicit pings that wait on `urlTask`, and refuses later ones,
+    /// while it is still the installed runtime of `taskId`.
+    ///
+    /// The receive loop calls this when its connection fails. That failure
+    /// reaches the manager through the delegate-event queue, and a user
+    /// callback that the queue's consumer is awaiting, such as `onConnected`,
+    /// may itself be waiting on one of these pings, so tearing the runtime
+    /// down can wait for them.
+    func endExplicitPings(for taskId: String, onFailedURLTask urlTask: any WebSocketURLTask) {
+        guard let currentURLTask = runtime.taskIDToURLTask[taskId], currentURLTask === urlTask else {
+            return
+        }
+        let endedPings = explicitPings.detachAll(for: taskId)
+        explicitPings.failedURLTasks[taskId] = ObjectIdentifier(urlTask)
+        for wait in endedPings {
+            wait.end(throwing: .disconnected(nil))
+        }
     }
 
     func unregisterExplicitPing(_ wait: WebSocketExplicitPingWait, for taskId: String) {

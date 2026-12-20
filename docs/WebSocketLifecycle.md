@@ -104,10 +104,14 @@ completes the manual close. A `ping(_:)` that fails this way throws
 `WebSocketError.disconnected(nil)`.
 
 Since a pending ping may never complete, nothing waits for it once its
-connection is over. Tearing a connection's runtime down — on a close, a
-failure, a disconnect or a reconnect — ends a pending `ping(_:)` with
-`WebSocketError.disconnected(nil)`, and `shutdown()` ends one with the
-manager's shutdown error before it waits for its operations. Neither is
+connection is over. The receive loop ends a pending `ping(_:)` with
+`WebSocketError.disconnected(nil)` as soon as it sees the connection fail, and
+refuses later ones on it, without waiting for the manager to handle that
+failure: a manager callback such as `onConnected` can be awaiting the ping
+while the manager's delegate events wait for that callback. Tearing a
+connection's runtime down — on a close, a failure, a disconnect or a
+reconnect — ends the rest the same way, and `shutdown()` ends any left with the
+manager's shutdown error before it waits for anything. None of these is
 published as an `.error(_:)`: the lifecycle reports how the connection ended.
 
 ## Auto-reconnect invariants

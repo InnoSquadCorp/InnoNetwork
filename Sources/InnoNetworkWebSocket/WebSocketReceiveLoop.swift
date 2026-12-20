@@ -66,6 +66,11 @@ package struct WebSocketReceiveLoop {
             } catch is CancellationError {
                 return
             } catch {
+                // The connection is over, so no pending ping on it gets its
+                // pong. End explicit pings from here: the failure below goes
+                // through the delegate-event queue, which a user callback
+                // awaiting such a ping can hold.
+                await runtimeRegistry.endExplicitPings(for: task.id, onFailedURLTask: urlTask)
                 onError(urlTask.taskIdentifier, error)
             }
         }

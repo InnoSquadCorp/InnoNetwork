@@ -529,9 +529,12 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
   the manager's shutdown error. Foundation does not complete a ping that a
   close frame from the peer overtook, not even when the session is
   invalidated, so the call waited for `pongTimeout`, without end when that was
-  `0`, and `shutdown()` waited with it. A `ping(_:)` that fails on a
-  connection the peer closed throws `WebSocketError.disconnected(nil)` and no
-  longer publishes an `.error(_:)`.
+  `0`, and `shutdown()` waited with it. The receive loop ends such a ping as
+  soon as it sees the connection fail, so a ping that a manager callback such
+  as `onConnected` awaits ends too, although the manager's delegate events
+  wait for that callback. A `ping(_:)` that fails on a connection the peer
+  closed throws `WebSocketError.disconnected(nil)` and no longer publishes an
+  `.error(_:)`.
 - End a `WebSocketEventRecorder` wait, such as
   `waitForEvent(timeout:matching:)`, at once when its task is cancelled just
   as the wait registers. That cancellation was missed, so the wait ran to its
