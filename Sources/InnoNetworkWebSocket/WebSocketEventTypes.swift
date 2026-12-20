@@ -13,9 +13,16 @@ public enum WebSocketEvent: Sendable {
     /// ``WebSocketManager/ping(_:)`` that times out or fails publishes a
     /// paired `.error(_:)` before it throws. A heartbeat ping that times out
     /// or fails publishes `.error(.pingTimeout)`, and the miss that reaches
-    /// `maxMissedPongs` ends the connection as a ping timeout instead. A ping
-    /// that a close frame from the peer overtook publishes no error: the
-    /// manager handles that close, and the lifecycle events report it.
+    /// `maxMissedPongs` ends the connection as a ping timeout instead.
+    ///
+    /// A ping that the end of its connection overtook publishes no error of
+    /// its own, whether that end is a close frame from the peer, a
+    /// disconnect, a reconnect or the manager's shutdown. A
+    /// ``WebSocketManager/ping(_:)`` then throws
+    /// ``WebSocketError/disconnected(_:)``, or the shutdown error, without a
+    /// paired `.error(_:)`. The lifecycle events report how the connection
+    /// ended; for a shutdown they include the task's terminal `.error(_:)`,
+    /// which is no ping error.
     ///
     /// The associated ``WebSocketPingContext`` carries the attempt number
     /// within the current connection plus a dispatch timestamp, letting
