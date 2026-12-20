@@ -27,12 +27,16 @@ package final class EventPipelineMetricsReporterProxy: Sendable, EventPipelineMe
     private let reporterTask: Task<Void, Never>
     private let clock: any InnoNetworkClock
 
+    /// - Parameter ingestStartHook: Awaited by the ingest task before it
+    ///   aggregates its first metric. Tests use it to queue metrics reported
+    ///   at different clock readings before any of them is aggregated.
     package init(
         hubKind: EventPipelineHubKind,
         reporter: any EventPipelineMetricsReporting,
         snapshotInterval: Duration = .seconds(30),
         queueCapacity: Int = EventPipelineMetricsReporterProxy.queueCapacity,
-        clock: any InnoNetworkClock = SystemClock()
+        clock: any InnoNetworkClock = SystemClock(),
+        ingestStartHook: (@Sendable () async -> Void)? = nil
     ) {
         let queueCapacity = max(1, queueCapacity)
         let input = AsyncStream<ReportedMetric>.makeStream(
@@ -52,6 +56,7 @@ package final class EventPipelineMetricsReporterProxy: Sendable, EventPipelineMe
                 return result
             }
         let ingestTask = Task {
+            await ingestStartHook?()
             for await reported in input.stream {
                 let emittedMetrics = await aggregator.ingest(reported.metric, now: reported.reportedAt)
                 for emittedMetric in emittedMetrics {
