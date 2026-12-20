@@ -49,3 +49,67 @@ extension WebSocketManagerShutdownTests {
         #expect(await harness.manager.task(withId: task.id) == nil)
     }
 }
+
+extension WebSocketManagerShutdownTests {
+
+    /// The delegate consumer awaits the `onConnected` handler, and shutdown
+    /// awaits the delegate consumer. A handler waiting on a ping with no pong
+    /// timeout, which Foundation never completes once the peer has closed,
+    /// would hold shutdown at that drain unless shutdown ends the ping first.
+    @Test("shutdown ends a ping that an onConnected handler is waiting on")
+    func shutdownEndsPingAwaitedByConnectedHandler() async throws {
+        let harness = makeShutdownHarness(
+            configuration: WebSocketConfiguration(
+                heartbeatInterval: 0,
+                pongTimeout: 0,
+                reconnectDelay: 0,
+                maxReconnectAttempts: 0
+            )
+        )
+        let urlTask = StubWebSocketURLTask(taskIdentifier: 9_202)
+        harness.session.enqueue(urlTask)
+
+        let handlerPingError = OSAllocatedUnfairLock<WebSocketError?>(initialState: nil)
+        let handlerReturned = OSAllocatedUnfairLock(initialState: false)
+        let manager = harness.manager
+        await manager.setOnConnectedHandler { task, _ in
+            do throws(WebSocketError) {
+                try await manager.ping(task)
+            } catch {
+                handlerPingError.withLock { $0 = error }
+            }
+            handlerReturned.withLock { $0 = true }
+        }
+
+        let task = await manager.connect(
+            url: URL(string: "wss://example.invalid/handler-ping-shutdown")!
+        )
+        let taskIdentifier = try #require(
+            await waitForWebSocketRuntimeTaskIdentifier(manager: manager, task: task)
+        )
+        manager.handleConnected(taskIdentifier: taskIdentifier, protocolName: nil)
+        #expect(await waitForCondition(timeout: 1.0) { urlTask.hasPendingPong })
+
+        let shutdownFinished = OSAllocatedUnfairLock(initialState: false)
+        let shutdown = Task {
+            await manager.shutdown()
+            shutdownFinished.withLock { $0 = true }
+        }
+        #expect(await harness.session.waitForInvalidation())
+        harness.callbacks.handleInvalidation(nil)
+
+        let didFinish = await waitForCondition(timeout: 2.0) {
+            shutdownFinished.withLock { $0 }
+        }
+        #expect(didFinish)
+        if !didFinish {
+            // Unblock the handler so a regression fails instead of hanging.
+            urlTask.completePendingPong(with: URLError(.cancelled))
+        }
+        await shutdown.value
+
+        #expect(handlerReturned.withLock { $0 })
+        #expect(handlerPingError.withLock { $0 } == WebSocketManager.managerShutdownError())
+        #expect(await task.state == .failed)
+    }
+}
