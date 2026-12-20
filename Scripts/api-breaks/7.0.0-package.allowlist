@@ -49,3 +49,4 @@ API breakage: func RequestCoalescer.run(key:operation:) has been renamed to func
 API breakage: constructor DownloadRuntimeRegistry.init() has been removed
 API breakage: var WebSocketURLTask.closeCode has been added as a protocol requirement
 API breakage: var WebSocketURLTask.closeReason has been added as a protocol requirement
+API breakage: constructor EventPipelineMetricsReporterProxy.init(hubKind:reporter:snapshotInterval:queueCapacity:clock:) has been removed

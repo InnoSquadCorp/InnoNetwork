@@ -9,11 +9,20 @@ public enum WebSocketEvent: Sendable {
     /// Emitted just before a ping frame is issued, from either the heartbeat
     /// loop or ``WebSocketManager/ping(_:)``.
     ///
-    /// A successful ping is followed by `.pong`. Public
-    /// ``WebSocketManager/ping(_:)`` failures publish a paired `.error(_:)`
-    /// before throwing. Heartbeat timeouts publish `.error(.pingTimeout)`,
-    /// while non-timeout transport failures surface through the surrounding
-    /// disconnect / error lifecycle.
+    /// A successful ping is followed by `.pong`. A
+    /// ``WebSocketManager/ping(_:)`` that times out or fails publishes a
+    /// paired `.error(_:)` before it throws. A heartbeat ping that times out
+    /// or fails publishes `.error(.pingTimeout)`, and the miss that reaches
+    /// `maxMissedPongs` ends the connection as a ping timeout instead.
+    ///
+    /// A ping that the end of its connection overtook publishes no error of
+    /// its own, whether that end is a close frame from the peer, a
+    /// disconnect, a reconnect or the manager's shutdown. A
+    /// ``WebSocketManager/ping(_:)`` then throws
+    /// ``WebSocketError/disconnected(_:)``, or the shutdown error, without a
+    /// paired `.error(_:)`. The lifecycle events report how the connection
+    /// ended; for a shutdown they include the task's terminal `.error(_:)`,
+    /// which is no ping error.
     ///
     /// The associated ``WebSocketPingContext`` carries the attempt number
     /// within the current connection plus a dispatch timestamp, letting

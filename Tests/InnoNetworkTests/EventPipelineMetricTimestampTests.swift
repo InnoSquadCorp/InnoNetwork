@@ -16,21 +16,28 @@ struct EventPipelineMetricTimestampTests {
     func queuedStateKeepsItsReportTime() async {
         let clock = TestClock()
         let recorder = EventHubMetricRecorder()
+        let ingestGate = EventHubDeliveryGate()
         let proxy = EventPipelineMetricsReporterProxy(
             hubKind: .genericTask,
             reporter: recorder,
             snapshotInterval: .seconds(30),
-            clock: clock
+            clock: clock,
+            ingestStartHook: {
+                await ingestGate.markStarted()
+                await ingestGate.waitForRelease()
+            }
         )
 
-        // No suspension point separates these calls, so the ingest task has
-        // usually aggregated none of the reports when the clock moves. That
-        // is the order a hub's reconciliation loop meets when the queue lags
-        // behind it.
+        // The ingest task aggregates none of the reports until the clock has
+        // moved and the last one is queued: the order a hub's reconciliation
+        // loop meets when the queue lags behind it. Stamped when they are
+        // aggregated, all three would share one second.
+        await ingestGate.waitUntilStarted()
         proxy.report(consumerState(queueDepth: 1))
         proxy.report(consumerState(queueDepth: 2))
         clock.advance(by: .milliseconds(1_100))
         proxy.report(consumerState(queueDepth: 3))
+        await ingestGate.release()
         await proxy.shutdown()
 
         // One state per second and consumer: the first one, and the one

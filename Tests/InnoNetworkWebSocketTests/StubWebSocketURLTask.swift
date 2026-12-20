@@ -389,6 +389,7 @@ final class StubWebSocketURLSession: WebSocketURLSession, @unchecked Sendable {
         var lastRequest: URLRequest?
         var didFinishTasksAndInvalidate = false
         var didInvalidateAndCancel = false
+        var cancelsTasksOnInvalidation = false
         var invalidationWaiters: [InvalidationWaiter] = []
     }
 
@@ -421,14 +422,26 @@ final class StubWebSocketURLSession: WebSocketURLSession, @unchecked Sendable {
         stateLock.withLock { $0.didFinishTasksAndInvalidate = true }
     }
 
+    /// Makes `invalidateAndCancel()` cancel every task this session created
+    /// the way Foundation does: a pending ping fails with ECONNABORTED and a
+    /// pending receive with `URLError(.cancelled)`.
+    func cancelTasksOnInvalidation() {
+        stateLock.withLock { $0.cancelsTasksOnInvalidation = true }
+    }
+
     func invalidateAndCancel() {
-        let waiters: [CheckedContinuation<Bool, Never>] = stateLock.withLock { state in
-            state.didInvalidateAndCancel = true
-            let waiters = state.invalidationWaiters.map(\.continuation)
-            state.invalidationWaiters.removeAll(keepingCapacity: false)
-            return waiters
+        let invalidation: ([CheckedContinuation<Bool, Never>], [StubWebSocketURLTask]) =
+            stateLock.withLock { state in
+                state.didInvalidateAndCancel = true
+                let waiters = state.invalidationWaiters.map(\.continuation)
+                state.invalidationWaiters.removeAll(keepingCapacity: false)
+                return (waiters, state.cancelsTasksOnInvalidation ? state.createdTasks : [])
+            }
+        for task in invalidation.1 {
+            task.completePendingPong(with: NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNABORTED)))
+            task.cancel()
         }
-        for waiter in waiters {
+        for waiter in invalidation.0 {
             waiter.resume(returning: true)
         }
     }

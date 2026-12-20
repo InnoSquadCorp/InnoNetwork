@@ -43,6 +43,22 @@ public struct WebSocketLivenessPack: Sendable {
     private let maxMissedPongs: Int
     private let closeHandshakeTimeout: Duration
 
+    /// Creates a liveness policy.
+    ///
+    /// - Parameters:
+    ///   - heartbeatInterval: Seconds between heartbeat pings. `0` disables
+    ///     the heartbeat.
+    ///   - pongTimeout: Seconds a ping, from the heartbeat or from
+    ///     ``WebSocketManager/ping(_:)``, waits for its pong. Negative values
+    ///     are clamped to `0`, which sets no limit: a ping then waits until
+    ///     its pong arrives or its connection ends, so the heartbeat never
+    ///     detects a peer that stopped answering.
+    ///   - maxMissedPongs: Consecutive missed heartbeat pongs that end the
+    ///     connection as a ping timeout. Values lower than `1` are clamped to
+    ///     `1`.
+    ///   - closeHandshakeTimeout: How long a close waits for the peer's
+    ///     close frame before the connection is cancelled. Negative values are
+    ///     clamped to `.zero`.
     public init(
         heartbeatInterval: TimeInterval = 15,
         pongTimeout: TimeInterval = 5,

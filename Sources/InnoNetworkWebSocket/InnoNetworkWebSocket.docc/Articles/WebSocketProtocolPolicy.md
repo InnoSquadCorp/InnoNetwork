@@ -115,5 +115,11 @@ isolation:
   on a wired link and shorten the time-to-detect for dead peers.
 
 The manager surfaces every ping attempt as a `.ping` event and every
-timeout as `.error(.pingTimeout)`, so application metrics can correlate
-configuration choices with observed RTT and loss.
+missed heartbeat pong as `.error(.pingTimeout)`, so application metrics can
+correlate configuration choices with observed RTT and loss. A ping that a
+close frame from the peer overtook is not counted as missed: the manager
+reports that close instead.
+
+Keep the pong timeout above `0`. A pong timeout of `0` sets no limit, so each
+ping waits for its pong as long as its connection lasts and the heartbeat
+never detects a peer that stopped answering.

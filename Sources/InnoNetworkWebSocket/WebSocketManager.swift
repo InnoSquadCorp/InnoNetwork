@@ -490,6 +490,14 @@ public actor WebSocketManager {
     }
 
     private func performShutdown() async {
+        // Pending explicit pings are tracked operations, and one can wait
+        // without end: Foundation does not complete a ping that the end of
+        // its connection overtook, and a `pongTimeout` of 0 sets no limit.
+        // End them before anything waits. A user callback that the delegate
+        // consumer is awaiting, such as `onConnected`, may itself be waiting
+        // on such a ping, so even the consumer drain below can depend on it.
+        await runtimeRegistry.endExplicitPingsForShutdown(throwing: Self.managerShutdownError())
+
         // Buffered events fail processDelegateEvent's admission guard because
         // the shutdown flag is already closed. An event that passed the guard
         // before shutdown is allowed to finish as one logical transaction.
