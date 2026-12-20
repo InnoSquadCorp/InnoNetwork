@@ -42,10 +42,7 @@ struct WebSocketExplicitPingEndTests {
             maxReconnectAttempts: 3
         )
         let task = try await harness.connectAndReady()
-        let recorder = WebSocketEventCollector()
-        let subscription = await harness.manager.addEventListener(for: task) { event in
-            recorder.record(event)
-        }
+        let log = TaskEventLog(await harness.manager.events(for: task))
 
         let ping = PendingPing(manager: harness.manager, task: task)
         #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
@@ -63,20 +60,19 @@ struct WebSocketExplicitPingEndTests {
         #expect(await ping.error == .disconnected(nil))
         #expect(await harness.waitForTaskState(task, equals: peerClose.state, timeout: 2.0))
         #expect(await harness.manager.coordinationState.activeShutdownTrackedOperationCount == 0)
-        #expect(!recorder.snapshot().contains { if case .error = $0 { true } else { false } })
 
-        await harness.manager.removeEventListener(subscription)
+        // A reconnecting task's event stream stays open, so end the task.
         await harness.tearDown(task: task)
+        let events = try #require(await log.finished(within: 2.0))
+        #expect(events.contains { if case .disconnected = $0 { true } else { false } })
+        #expect(!events.contains { if case .error = $0 { true } else { false } })
     }
 
     @Test("A ping that fails on a connection the peer closed publishes no error")
     func pingFailingAfterPeerClosePublishesNoError() async throws {
         let harness = StubMessagingHarness(pongTimeout: 10)
         let task = try await harness.connectAndReady()
-        let recorder = WebSocketEventCollector()
-        let subscription = await harness.manager.addEventListener(for: task) { event in
-            recorder.record(event)
-        }
+        let log = TaskEventLog(await harness.manager.events(for: task))
 
         let ping = PendingPing(manager: harness.manager, task: task)
         #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
@@ -88,11 +84,6 @@ struct WebSocketExplicitPingEndTests {
 
         #expect(await ping.finishes(within: 2.0))
         #expect(await ping.error == .disconnected(nil))
-        #expect(
-            !(await observesCondition(during: 0.2) {
-                recorder.snapshot().contains { if case .error = $0 { true } else { false } }
-            })
-        )
 
         harness.manager.handleDisconnected(
             taskIdentifier: harness.stubTaskIdentifier,
@@ -100,9 +91,11 @@ struct WebSocketExplicitPingEndTests {
             reason: nil
         )
         #expect(await harness.waitForTaskState(task, equals: .disconnected, timeout: 2.0))
-        #expect(!recorder.snapshot().contains { if case .error = $0 { true } else { false } })
+        // The log holds the ping's failure as well as the close.
+        let events = try #require(await log.finished(within: 2.0))
+        #expect(events.contains { if case .disconnected = $0 { true } else { false } })
+        #expect(!events.contains { if case .error = $0 { true } else { false } })
 
-        await harness.manager.removeEventListener(subscription)
         await harness.tearDown(task: task)
     }
 
@@ -166,6 +159,43 @@ final class PendingPing: Sendable {
     }
 }
 
+/// Every event a task publishes from the moment the log subscribes until the
+/// task's event stream finishes.
+///
+/// The stream finishes only after every event the task published before its
+/// terminal outcome has reached it. A snapshot taken when the task's state
+/// changes can miss an event that is still on its way to a listener.
+final class TaskEventLog: Sendable {
+    private let task: Task<[WebSocketEvent], Never>
+    private let isFinished: OSAllocatedUnfairLock<Bool>
+
+    init(_ events: AsyncStream<WebSocketEvent>) {
+        let isFinished = OSAllocatedUnfairLock(initialState: false)
+        self.isFinished = isFinished
+        self.task = Task {
+            defer { isFinished.withLock { $0 = true } }
+            var logged: [WebSocketEvent] = []
+            for await event in events {
+                logged.append(event)
+            }
+            return logged
+        }
+    }
+
+    /// The logged events once the stream has finished, or `nil`, after
+    /// cancelling the log, when it does not finish within `timeout`.
+    func finished(within timeout: TimeInterval) async -> [WebSocketEvent]? {
+        let didFinish = await waitForCondition(timeout: timeout) { [isFinished] in
+            isFinished.withLock { $0 }
+        }
+        guard didFinish else {
+            task.cancel()
+            return nil
+        }
+        return await task.value
+    }
+}
+
 extension WebSocketExplicitPingEndTests {
 
     /// ENOTCONN, which Foundation reports for the pending `receive()` when a
@@ -203,10 +233,7 @@ extension WebSocketExplicitPingEndTests {
         let task = try await harness.connectAndReady()
         #expect(await waitForCondition(timeout: 1.0) { harness.stubTask.hasPendingPong })
         #expect(await harness.stubTask.waitForPendingReceiveCount(1))
-        let recorder = WebSocketEventCollector()
-        let subscription = await manager.addEventListener(for: task) { event in
-            recorder.record(event)
-        }
+        let log = TaskEventLog(await manager.events(for: task))
 
         // The peer's close frame arrives: Foundation records it on the task,
         // fails the pending receive() and drops the ping's handler.
@@ -227,10 +254,11 @@ extension WebSocketExplicitPingEndTests {
         // The pending ping ends, and the next one is refused at once.
         #expect(handlerPingErrors.withLock { $0 } == [.disconnected(nil), .disconnected(nil)])
         #expect(await harness.waitForTaskState(task, equals: .disconnected, timeout: 2.0))
-        #expect(!recorder.snapshot().contains { if case .error = $0 { true } else { false } })
+        let events = try #require(await log.finished(within: 2.0))
+        #expect(events.contains { if case .disconnected = $0 { true } else { false } })
+        #expect(!events.contains { if case .error = $0 { true } else { false } })
 
         await manager.setOnConnectedHandler(nil)
-        await manager.removeEventListener(subscription)
         await harness.tearDown(task: task)
     }
 }
