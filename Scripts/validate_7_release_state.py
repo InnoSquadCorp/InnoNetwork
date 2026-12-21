@@ -109,26 +109,33 @@ BUDGETS = {
 }
 EVIDENCE = "Scripts/published-releases.json"
 
-# The patterns below read normalized text without backticks.
+# The patterns below read normalized text without backticks. SEVEN is 7.0 or
+# 7.0.0, never a later version such as 7.0.1.
+SEVEN = r"7\.0(?:\.0)?(?!\.\d)"
 DRAFT_WORDING = (
-    r"\bunreleased 7\.0(?:\.0)?\b",
-    r"\b7\.0(?:\.0)? draft\b",
-    r"\b7\.0(?:\.0)? is (?:a|an unreleased) draft\b",
+    r"\bunreleased " + SEVEN + r"\b",
+    r"\b" + SEVEN + r" draft\b",
+    r"\b" + SEVEN + r" is (?:a|an unreleased) draft\b",
 )
-# A conditional such as "when 7.0.0 is published" describes the future.
-CONDITIONAL = "".join("(?<!%s )" % word for word in ("until", "when", "once", "after", "before", "if", "unless"))
+# A conditional such as "when InnoNetwork 7.0.0 is published" describes the
+# future. Python lookbehinds have a fixed width, so each form is listed.
+CONDITIONAL = "".join(
+    "(?<!%s%s)" % (word, filler)
+    for word in ("until", "when", "once", "after", "before", "if", "unless")
+    for filler in (" ", " InnoNetwork ", " the ", " the InnoNetwork ")
+)
 PUBLICATION_CLAIMS = (
-    CONDITIONAL + r"\b7\.0(?:\.0)?(?: release)? (?:is|was|has been) (?:now )?"
+    CONDITIONAL + r"\b" + SEVEN + r"(?: release)? (?:is|was|has been) (?:now )?"
     r"(?:published|released|the latest (?:tagged )?stable release)\b",
-    r"\b(?:latest (?:tagged )?stable release is|published|released|shipped in) (?:InnoNetwork )?7\.0(?:\.0)?\b",
+    r"\b(?:latest (?:tagged )?stable release is|published|released|shipped in) (?:InnoNetwork )?" + SEVEN + r"\b",
     r"\bcurrent supported release line is (?:\*\*)?7\.x\b",
     r"\b7\.x is the (?:actively |current )?supported\b",
 )
 PENDING_PUBLICATION = (
-    r"\b7\.0(?:\.0)?(?: release)? (?:is|was|remains) (?:not(?: yet)? published|unpublished|pending publication)\b",
-    r"\b(?:unpublished|not[- ]yet[- ]published) (?:core )?7\.0(?:\.0)?\b",
-    r"\buntil (?:the )?7\.0(?:\.0)? is (?:tagged|published|released)\b",
-    r"\buntil the 7\.0(?:\.0)? tag and GitHub Release are published\b",
+    r"\b" + SEVEN + r"(?: release)? (?:is|was|remains) (?:not(?: yet)? published|unpublished|pending publication)\b",
+    r"\b(?:unpublished|not[- ]yet[- ]published) (?:core )?(?:InnoNetwork )?" + SEVEN + r"\b",
+    r"\buntil (?:the )?(?:InnoNetwork )?" + SEVEN + r" is (?:tagged|published|released)\b",
+    r"\buntil the (?:InnoNetwork )?" + SEVEN + r" tag and GitHub Release are published\b",
 )
 
 

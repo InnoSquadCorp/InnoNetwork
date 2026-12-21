@@ -193,8 +193,29 @@ class SevenReleaseStateTests(unittest.TestCase):
                     self.append(MODULE.DOCUMENTS["api"], wording)
                     self.rejected("stale 7.0 draft wording in API_STABILITY.md")
 
+    def test_later_versions_are_not_seven_zero_zero(self):
+        # After 7.0.0 a patch line has its own draft and publication wording.
+        for wording in ("Changes for the unreleased 7.0.1 line.", "The 7.0.1 draft fixes a leak.",
+                        "7.0.10 is not published yet.", "The not-yet-published 7.0.1 line.",
+                        "Keep 7.0.0 until 7.0.1 is tagged."):
+            with self.subTest(wording=wording):
+                self.fixture("published")
+                self.append(MODULE.DOCUMENTS["changelog"], wording)
+                self.assertEqual(MODULE.validate(self.root), "published")
+        # Before 7.0.0 is published nothing can claim a later 7.0 release either.
+        for claim in ("7.0.1 is published.", "Shipped in 7.0.1."):
+            with self.subTest(claim=claim):
+                self.fixture("ready")
+                self.append(MODULE.DOCUMENTS["readme"], claim)
+                self.assertEqual(MODULE.validate(self.root), "ready")
+        # A sentence that ends with the version is still 7.0.0.
+        self.fixture("ready")
+        self.append(MODULE.DOCUMENTS["api"], "It targets the unreleased 7.0.0.")
+        self.rejected("stale 7.0 draft wording in API_STABILITY.md")
+
     def test_unverified_publication_claims_rejected(self):
         claims = ("7.0.0 is published.", "`7.0.0` was released on 2020-01-02.", "7.0 has been published.",
+                  "InnoNetwork 7.0.0 is published.", "The 7.0.0 release is published.",
                   "The latest stable release is 7.0.0.", "Shipped in 7.0.0.", "The published InnoNetwork 7.0 contract.",
                   "The current supported release line is **7.x**.", "`7.x` is the actively supported line.")
         for state in ("draft", "ready"):
@@ -209,13 +230,17 @@ class SevenReleaseStateTests(unittest.TestCase):
             with self.subTest(state=state):
                 self.fixture(state)
                 self.append(MODULE.DOCUMENTS["readme"], "Keep 6.1.1 until `7.0.0` is published, and switch when "
-                            "7.0.0 is released, once 7.0 is published, or after 7.0.0 has been published.")
+                            "7.0.0 is released, once 7.0 is published, or after 7.0.0 has been published. "
+                            "Adopt this version when InnoNetwork 7.0.0 is published, once the 7.0.0 release is "
+                            "published, or after the InnoNetwork 7.0.0 release is published.")
                 self.assertEqual(MODULE.validate(self.root), state)
 
     def test_pending_publication_rejected_when_published(self):
         for wording in ("7.0.0 is not published yet.", "7.0 remains unpublished.", "The not-yet-published 7.0.0 line.",
-                        "Keep 6.1.1 until 7.0.0 is tagged.",
-                        "Keep 6.1.1 until the 7.0.0 tag and GitHub Release are published."):
+                        "Keep 6.1.1 until 7.0.0 is tagged.", "Keep 6.1.1 until InnoNetwork 7.0.0 is published.",
+                        "The not-yet-published InnoNetwork 7.0.0 contract.",
+                        "Keep 6.1.1 until the 7.0.0 tag and GitHub Release are published.",
+                        "Keep 6.1.1 until the InnoNetwork 7.0.0 tag and GitHub Release are published."):
             with self.subTest(wording=wording):
                 self.fixture("published")
                 self.append(MODULE.DOCUMENTS["migration"], wording)
