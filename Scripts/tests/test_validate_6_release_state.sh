@@ -51,6 +51,49 @@ cp "$repo_root/Scripts/validate_6_1_release_state.py" "$scratch/Scripts/"
 git -C "$scratch" add .
 git -C "$scratch" commit --quiet -m fixture
 
+# Writes one release's symbol inventory rows into the scratch tree, starting
+# from the live files, so fixtures never depend on the live inventory: once
+# 7.0.0 is published, later releases may change it.
+write_inventory() {
+  python3 - "$repo_root" "$scratch" "$@" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+source, target, total, stable, provisional = sys.argv[1:]
+
+
+def grouped(value):
+    return "{:,}".format(int(value))
+
+
+rows = {
+    "Scripts/symbols/README.md": (
+        (r"\b[0-9][0-9,]* public runtime declarations\b", "%s public runtime declarations" % grouped(total)),
+        (r"^\| \*\*Total\*\* \| \*\*[0-9,]+\*\* \|$", "| **Total** | **%s** |" % grouped(total)),
+        (r"^\| Stable consumer API \| [0-9,]+ \|$", "| Stable consumer API | %s |" % grouped(stable)),
+        (r"^\| Provisionally Stable consumer API \| [0-9,]+ \|$",
+         "| Provisionally Stable consumer API | %s |" % grouped(provisional)),
+        (r"^\| `@_spi\(GeneratedClientSupport\)` \| [0-9,]+ \|$", "| `@_spi(GeneratedClientSupport)` | 33 |"),
+    ),
+    "Scripts/symbols/budgets.tsv": ((r"^TOTAL\t[0-9]+$", "TOTAL\t" + total),),
+    "Scripts/symbols/tier-budgets.tsv": (
+        (r"^STABLE_CONSUMER\t[0-9]+$", "STABLE_CONSUMER\t" + stable),
+        (r"^PROVISIONAL\t[0-9]+$", "PROVISIONAL\t" + provisional),
+        (r"^SPI\t[0-9]+$", "SPI\t33"),
+        (r"^TOTAL\t[0-9]+$", "TOTAL\t" + total),
+    ),
+}
+for path, replacements in rows.items():
+    text = (Path(source) / path).read_text(encoding="utf-8")
+    for pattern, row in replacements:
+        text, count = re.subn(pattern, row, text, flags=re.MULTILINE)
+        if not count:
+            raise SystemExit("write_inventory: no row matches %r in %s" % (pattern, path))
+    (Path(target) / path).write_text(text, encoding="utf-8")
+PY
+}
+
 bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" --ref HEAD
 
 # A later candidate has a separate lifecycle, but a marker-only transition
@@ -82,13 +125,8 @@ cp "$scratch/superseded-record.md" "$scratch/docs/releases/6.1.0.md"
 # The actual historical layout predates the encoded-request inventory. Do not
 # create a synthetic old-layout/new-inventory tree and call it historical.
 sed '/<!-- encoded-request-/d' "$repo_root/API_STABILITY.md" > "$scratch/API_STABILITY.md"
-# The working tree carries the 7.0 inventory (1,771 / 370 / 1,368); the
-# historical layout predates both it and the 6.1 inventory.
-sed 's/1,771/1,702/g;s/| 370 |/| 307 |/g;s/1,368/1,362/g' \
-  "$repo_root/Scripts/symbols/README.md" > "$scratch/Scripts/symbols/README.md"
-sed 's/1771/1702/g' "$repo_root/Scripts/symbols/budgets.tsv" > "$scratch/Scripts/symbols/budgets.tsv"
-sed 's/1771/1702/g;s/370/307/g;s/1368/1362/g' \
-  "$repo_root/Scripts/symbols/tier-budgets.tsv" > "$scratch/Scripts/symbols/tier-budgets.tsv"
+# The historical layout predates both the 7.0 and the 6.1 inventories.
+write_inventory 1702 307 1362
 # Historical fixture must also retain the pre-rename companion owner/version.
 for path in docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md; do
   sed 's/package: "InnoNetwork-Stream"/package: "InnoStream"/g;s/\.exact("6.1.1")/.upToNextMajor(from: "1.0.0")/g' \
@@ -101,16 +139,28 @@ git -C "$scratch" commit --quiet -m legacy-layout
 bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" --ref HEAD
 mv "$scratch/superseded-record.md" "$scratch/docs/releases/archive/6.1.0-superseded-roadmap.md"
 cp "$repo_root/docs/releases/6.1.0.md" "$scratch/docs/releases/6.1.0.md"
-cp "$repo_root/docs/releases/7.0.0.md" "$scratch/docs/releases/7.0.0.md"
-for path in API_STABILITY.md Scripts/symbols/README.md Scripts/symbols/budgets.tsv Scripts/symbols/tier-budgets.tsv docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md; do
+for path in API_STABILITY.md docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md; do
   cp "$repo_root/$path" "$scratch/$path"
 done
+# The assertions below mutate this committed baseline, never the live tree.
+# It keeps the 7.0 notes in Draft with the approved 7.0 inventory, so the
+# pinned-inventory checks stay meaningful after 7.0.0 is published.
+sed '1s/.*/<!-- release-status: draft -->/' "$repo_root/docs/releases/7.0.0.md" \
+  > "$scratch/docs/releases/7.0.0.md"
+write_inventory 1771 370 1368
+git -C "$scratch" add -A docs/releases API_STABILITY.md Scripts/symbols docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md
+git -C "$scratch" commit --quiet -m seven-draft-baseline
+bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" >/dev/null
+
+committed() {
+  git -C "$scratch" show "HEAD:$1"
+}
 
 assert_scope_change_rejected() {
   local relative_path="$1"
   local substitution="$2"
   local description="$3"
-  sed "$substitution" "$repo_root/$relative_path" > "$scratch/$relative_path"
+  committed "$relative_path" | sed "$substitution" > "$scratch/$relative_path"
   if bash "$scratch/Scripts/validate_6_release_state.sh" \
     --expect "$current_state" > "$scratch/rejection.log" 2>&1; then
     echo "6.0 release-state test: accepted $description" >&2
@@ -120,7 +170,7 @@ assert_scope_change_rejected() {
   # reading the deliberately inconsistent working-tree file.
   bash "$scratch/Scripts/validate_6_release_state.sh" \
     --expect "$current_state" --ref HEAD >/dev/null
-  cp "$repo_root/$relative_path" "$scratch/$relative_path"
+  committed "$relative_path" > "$scratch/$relative_path"
 }
 
 assert_scope_change_rejected docs/releases/6.0.0.md \
@@ -141,7 +191,7 @@ if bash "$scratch/Scripts/validate_6_release_state.sh" > "$scratch/rejection.log
   exit 1
 fi
 grep -Fq 'expected exactly one TOTAL budget' "$scratch/rejection.log"
-cp "$repo_root/Scripts/symbols/budgets.tsv" "$scratch/Scripts/symbols/budgets.tsv"
+committed Scripts/symbols/budgets.tsv > "$scratch/Scripts/symbols/budgets.tsv"
 if grep -Fq 'encoded-request-candidate: 6.1.0' "$repo_root/API_STABILITY.md"; then
   assert_scope_change_rejected API_STABILITY.md \
     '/encoded-request-candidate: 6.1.0/d' 'an implicit new-version inventory'
@@ -153,13 +203,14 @@ assert_scope_change_rejected docs/ROADMAP.md \
 # validate_7_release_state.py owns the 7.0 lifecycle and its tests run below.
 # The 6.x gate must not pin 7.0 to one state, or approving 7.0 would break it.
 # It pins the 7.0 inventory only until 7.0.0 is published; later releases
-# change the inventory under the symbol-budget gates.
+# change the inventory under the symbol-budget gates. Each state starts from
+# the baseline's approved 7.0 inventory.
 for seven_status in draft ready published; do
-  sed "1s/.*/<!-- release-status: $seven_status -->/" "$repo_root/docs/releases/7.0.0.md" \
+  committed docs/releases/7.0.0.md | sed "1s/.*/<!-- release-status: $seven_status -->/" \
     > "$scratch/docs/releases/7.0.0.md"
   bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" >/dev/null
-  sed 's/1771/1772/g' "$repo_root/Scripts/symbols/budgets.tsv" > "$scratch/Scripts/symbols/budgets.tsv"
-  sed 's/1,771/1,772/g' "$repo_root/Scripts/symbols/README.md" > "$scratch/Scripts/symbols/README.md"
+  committed Scripts/symbols/budgets.tsv | sed 's/1771/1772/g' > "$scratch/Scripts/symbols/budgets.tsv"
+  committed Scripts/symbols/README.md | sed 's/1,771/1,772/g' > "$scratch/Scripts/symbols/README.md"
   if bash "$scratch/Scripts/validate_6_release_state.sh" \
     --expect "$current_state" > "$scratch/rejection.log" 2>&1; then
     if [[ "$seven_status" != "published" ]]; then
@@ -171,10 +222,10 @@ for seven_status in draft ready published; do
     echo "7.0 inventory test: kept the 7.0 inventory pinned after 7.0.0 was published" >&2
     exit 1
   fi
-  cp "$repo_root/Scripts/symbols/budgets.tsv" "$scratch/Scripts/symbols/budgets.tsv"
-  cp "$repo_root/Scripts/symbols/README.md" "$scratch/Scripts/symbols/README.md"
+  committed Scripts/symbols/budgets.tsv > "$scratch/Scripts/symbols/budgets.tsv"
+  committed Scripts/symbols/README.md > "$scratch/Scripts/symbols/README.md"
 done
-cp "$repo_root/docs/releases/7.0.0.md" "$scratch/docs/releases/7.0.0.md"
+committed docs/releases/7.0.0.md > "$scratch/docs/releases/7.0.0.md"
 # Without the 7.0 notes, the tree must carry the published 6.1 inventory again.
 mv "$scratch/docs/releases/7.0.0.md" "$scratch/seven-notes.md"
 if bash "$scratch/Scripts/validate_6_release_state.sh" \
@@ -208,7 +259,7 @@ if [[ "$current_state" == "ready" ]]; then
     fi
     grep -Fq 'unexpected' "$scratch/rejection.log"
     bash "$scratch/Scripts/validate_6_release_state.sh" --expect ready --ref HEAD >/dev/null
-    cp "$repo_root/$relative_path" "$scratch/$relative_path"
+    committed "$relative_path" > "$scratch/$relative_path"
   }
 
   assert_publication_claim_rejected README.md \
