@@ -22,7 +22,11 @@ Dir.mktmpdir('innonetwork-post-release-docs-') do |fixture|
     'minor-spelling' => ['Until 6.0 is published, retain 5.x.', false],
     'case-insensitive' => ['UNTIL 6.0.0 IS RELEASED, retain 5.x.', false],
     'unpublished' => ['6.0.0 is not yet published.', false],
-    'hyphenated' => ['Adopt the not-yet-published 6.0.0 candidate.', false]
+    'hyphenated' => ['Adopt the not-yet-published 6.0.0 candidate.', false],
+    # The 6.0 spelling of 6.0.0 must not reach a later patch release.
+    'later-patch' => ['The unpublished 6.0.1 candidate fixes a leak.', true],
+    'later-patch-hyphenated' => ['Adopt the not-yet-published 6.0.1 patch.', true],
+    'sentence-end' => ['These notes describe the not-yet-published 6.0.', false]
   }
   cases.each do |name, (text, success)|
     File.write("#{fixture}/Sources/Fixture/Fixture.docc/Guide.md", text)
@@ -58,4 +62,4 @@ Dir.mktmpdir('innonetwork-post-release-docs-') do |fixture|
   output, status = Open3.capture2e('ruby', validator, fixture)
   abort "Invalid evidence was accepted: #{output}" if status.success?
 end
-puts 'Post-release adoption doc fixtures: 16 passed.'
+puts 'Post-release adoption doc fixtures: 19 passed.'
