@@ -27,17 +27,22 @@ gate is not approval to mark the new 6.1 candidate Ready.
    Change it to the exact top-of-file
    `<!-- release-status: ready -->` marker only after the release contents and
    required validation are deliberately approved. Unknown, missing, misplaced,
-   or draft markers block release publication. For the `5.0.0` and `6.0.0` compatibility
-   resets, the marker must change in the same commit as README, API stability,
-   CHANGELOG, security-support, symbol-baseline, migration-guide, status-line,
-   and release-date claims. `Scripts/validate_docs_release_state.sh` guards the
-   historical 5.0 transition and `Scripts/validate_6_release_state.sh` guards
-   the 6.0 transition; both reject a marker-only or mixed Git tree.
-   For 6.0, `ready` approves the contents, not a claim that the tag or GitHub
+   or draft markers block release publication. For the `5.0.0`, `6.0.0` and
+   `7.0.0` compatibility resets, the marker must change in the same commit as
+   README, API stability, CHANGELOG, security-support, symbol-baseline,
+   migration-guide, status-line, and release-date claims.
+   `Scripts/validate_docs_release_state.sh` guards the historical 5.0
+   transition, `Scripts/validate_6_release_state.sh` guards the 6.0 transition
+   and `Scripts/validate_7_release_state.py` guards the 7.0 transition; each
+   rejects a marker-only or mixed Git tree, and a tag of one of these versions
+   is validated against its validator.
+   For 6.0 and 7.0, `ready` approves the contents, not a claim that the tag or GitHub
    Release already exists. Documentation must keep adoption and support changes
    conditional on actual publication. The ready release date is the intended
    release date; re-confirm it before tagging. Published tag/Release identity,
    timestamp, signatures, and artifacts provide separate publication evidence.
+   The 7.0 validator accepts the published state only with a `7.0.0` record in
+   `Scripts/published-releases.json`.
 3. Before tagging, run the `Release` workflow manually from `main`. A manual
    dispatch executes the full validation and five-platform matrix, produces
    candidate artifacts, and structurally skips signing/publication. Its separate

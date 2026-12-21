@@ -158,5 +158,14 @@ if [[ "$release_tag" == "6.0.0" ]]; then
     fi
 fi
 
+if [[ "$release_tag" == "7.0.0" ]]; then
+    seven_docs_state_validator="$repo_root/Scripts/validate_7_release_state.py"
+    [[ -f "$seven_docs_state_validator" ]] \
+        || fail "required 7.0 documentation state validator is missing: '$seven_docs_state_validator'."
+    if ! python3 "$seven_docs_state_validator" --expect ready --ref "$tag_commit" "$repo_root"; then
+        fail "tagged 7.0.0 documentation does not form one coherent ready release state."
+    fi
+fi
+
 printf '✅ Release ref validated: %s peels to exact %s at %s and contains ready release notes %s.\n' \
     "$release_tag" "$tag_commit" "$main_ref" "$release_notes"

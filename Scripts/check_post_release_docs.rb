@@ -30,11 +30,12 @@ paths.uniq.each do |path|
   releases.each do |release|
     version = release.fetch('version')
     [version, version.sub(/\.0\z/, '')].uniq.each do |spelling|
-      escaped = Regexp.escape(spelling)
+      # A spelling never matches the start of a later version: 7.0 is not 7.0.1.
+      spelled = "#{Regexp.escape(spelling)}\\b(?!\\.\\d)"
       patterns = [
-        /\buntil #{escaped}\b is (?:tagged|published|released)\b/i,
-        /\b#{escaped}\b(?: candidate| release)? (?:is|was|remains) (?:not(?: yet)? published|unpublished|pending publication)\b/i,
-        /\b(?:unpublished|not[- ]yet[- ]published) (?:core )?#{escaped}\b/i
+        /\buntil #{spelled} is (?:tagged|published|released)\b/i,
+        /\b#{spelled}(?: candidate| release)? (?:is|was|remains) (?:not(?: yet)? published|unpublished|pending publication)\b/i,
+        /\b(?:unpublished|not[- ]yet[- ]published) (?:core )?#{spelled}/i
       ]
       failures << "#{path}: published #{version} still described as pending publication" if patterns.any? { |pattern| text.match?(pattern) }
     end
