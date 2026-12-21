@@ -34,6 +34,8 @@ python3 "$repo_root/Scripts/check_current_readmes.py"
 docs_release_state="ready"
 bash "$six_release_state_validator"
 codec_ledger="$(python3 "$repo_root/Scripts/validate_6_1_release_state.py" --print-codec-ledger)"
+# The 7.0 compatibility reset has its own Draft/Ready/published lifecycle.
+python3 "$repo_root/Scripts/validate_7_release_state.py"
 
 # Per-module public-symbol allowlists. Keeping one
 # `Scripts/symbols/*.allowlist` file per shipping module keeps PR diffs

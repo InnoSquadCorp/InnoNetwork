@@ -161,6 +161,17 @@ expect_failure "ready 5.0 marker with contradictory repository docs is rejected"
     "tagged 5.0.0 documentation does not form one coherent ready release state" \
     run_validator "$current_repo" "5.0.0"
 
+# Coherent 7.0 trees are exercised by Scripts/tests/test_validate_7_release_state.py.
+new_repo "7.0.0"
+annotate "$current_repo" "7.0.0"
+expect_failure "7.0 tag without its documentation state validator is rejected" \
+    "required 7.0 documentation state validator is missing" \
+    run_validator "$current_repo" "7.0.0"
+cp "$scripts_root/validate_7_release_state.py" "$current_repo/Scripts/validate_7_release_state.py"
+expect_failure "ready 7.0 notes without the rest of the 7.0 reset are rejected" \
+    "tagged 7.0.0 documentation does not form one coherent ready release state" \
+    run_validator "$current_repo" "7.0.0"
+
 new_repo "5.0.0-rc.1+build.7"
 annotate "$current_repo" "5.0.0-rc.1+build.7"
 expect_success "annotated prerelease SemVer on main" \

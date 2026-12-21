@@ -82,8 +82,8 @@ cp "$scratch/superseded-record.md" "$scratch/docs/releases/6.1.0.md"
 # The actual historical layout predates the encoded-request inventory. Do not
 # create a synthetic old-layout/new-inventory tree and call it historical.
 sed '/<!-- encoded-request-/d' "$repo_root/API_STABILITY.md" > "$scratch/API_STABILITY.md"
-# The working tree carries the unreleased 7.0 draft inventory (1,771 / 370 /
-# 1,368); the historical layout predates both it and the 6.1 inventory.
+# The working tree carries the 7.0 inventory (1,771 / 370 / 1,368); the
+# historical layout predates both it and the 6.1 inventory.
 sed 's/1,771/1,702/g;s/| 370 |/| 307 |/g;s/1,368/1,362/g' \
   "$repo_root/Scripts/symbols/README.md" > "$scratch/Scripts/symbols/README.md"
 sed 's/1771/1702/g' "$repo_root/Scripts/symbols/budgets.tsv" > "$scratch/Scripts/symbols/budgets.tsv"
@@ -94,7 +94,7 @@ for path in docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/Migrati
   sed 's/package: "InnoNetwork-Stream"/package: "InnoStream"/g;s/\.exact("6.1.1")/.upToNextMajor(from: "1.0.0")/g' \
     "$repo_root/$path" > "$scratch/$path"
 done
-# A historical tag has no 7.0 draft either.
+# A historical tag has no 7.0 notes either.
 rm "$scratch/docs/releases/7.0.0.md"
 git -C "$scratch" add -A docs/releases API_STABILITY.md Scripts/symbols docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md
 git -C "$scratch" commit --quiet -m legacy-layout
@@ -150,22 +150,23 @@ if grep -Fq 'encoded-request-candidate: 6.1.0' "$repo_root/API_STABILITY.md"; th
 fi
 assert_scope_change_rejected docs/ROADMAP.md \
   's/## 6.0.0 Included Capabilities/## 6.1.0 Candidate Scope/' 'a split roadmap'
-# The 7.0 draft may change the inventory but never the publication state.
-assert_scope_change_rejected docs/releases/7.0.0.md \
-  's/release-status: draft/release-status: ready/' 'a 7.0 draft marked ready on the 6.x line'
-assert_scope_change_rejected docs/releases/7.0.0.md \
-  's/^Release date: TBD$/Release date: 2026-12-01/' 'a dated 7.0 draft'
-assert_scope_change_rejected docs/releases/7.0.0.md \
-  's/^Status: Draft (unreleased)$/Status: Published/' 'a 7.0 draft claiming publication'
-# Without the draft, the tree must carry the published 6.1 inventory again.
-mv "$scratch/docs/releases/7.0.0.md" "$scratch/seven-draft.md"
+# validate_7_release_state.py owns the 7.0 lifecycle and its tests run below.
+# The 6.x gate must not pin 7.0 to one state, or approving 7.0 would break it.
+for seven_status in draft ready published; do
+  sed "1s/.*/<!-- release-status: $seven_status -->/" "$repo_root/docs/releases/7.0.0.md" \
+    > "$scratch/docs/releases/7.0.0.md"
+  bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" >/dev/null
+done
+cp "$repo_root/docs/releases/7.0.0.md" "$scratch/docs/releases/7.0.0.md"
+# Without the 7.0 notes, the tree must carry the published 6.1 inventory again.
+mv "$scratch/docs/releases/7.0.0.md" "$scratch/seven-notes.md"
 if bash "$scratch/Scripts/validate_6_release_state.sh" \
   --expect "$current_state" > "$scratch/rejection.log" 2>&1; then
-  echo "7.0 draft test: accepted the draft inventory without the draft notes" >&2
+  echo "7.0 inventory test: accepted the 7.0 inventory without the 7.0 notes" >&2
   exit 1
 fi
 grep -Fq "1,764" "$scratch/rejection.log"
-mv "$scratch/seven-draft.md" "$scratch/docs/releases/7.0.0.md"
+mv "$scratch/seven-notes.md" "$scratch/docs/releases/7.0.0.md"
 assert_scope_change_rejected docs/releases/archive/6.1.0-superseded-roadmap.md \
   's/release-status: draft/release-status: ready/' 'publishable superseded notes'
 
@@ -206,3 +207,4 @@ fi
 bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state"
 echo "6.0 release-state tests: OK"
 python3 "$repo_root/Scripts/tests/test_validate_6_1_release_state.py"
+python3 "$repo_root/Scripts/tests/test_validate_7_release_state.py"
