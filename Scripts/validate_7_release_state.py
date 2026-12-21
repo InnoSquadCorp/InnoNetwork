@@ -91,6 +91,7 @@ BOUNDARIES = {
     "published": {
         "notes": (RELEASE_URL,),
         "readme": (RELEASE_URL,),
+        "security": ("The current supported release line is **7.x**",),
     },
 }
 # The approved inventory is part of the compatibility reset. Until 7.0.0 is
@@ -284,6 +285,12 @@ def validate(root, ref=None):
                 else:
                     require(phrase not in normalized[key],
                             "%s boundary '%s' remains in %s while 7.0 is %s" % (owner, phrase, DOCUMENTS[key], state))
+    if state == "published":
+        # Publication moves the security support line; a 6.x statement cannot stay beside it.
+        support_lines = re.findall(r"current supported release line is \*\*([^*]+)\*\*", normalized["security"],
+                                   re.IGNORECASE)
+        require(support_lines == ["7.x"],
+                "SECURITY.md must name 7.x as its only current supported release line once 7.0.0 is published")
     for path, banner in TRANSLATED_DRAFT_BANNERS.items():
         require((banner in tree.read(path)) == (state == "draft"),
                 "%s must carry its 7.0 Draft banner exactly while 7.0 is a draft" % path)

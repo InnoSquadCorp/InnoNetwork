@@ -235,6 +235,24 @@ class SevenReleaseStateTests(unittest.TestCase):
                             "published, or after the InnoNetwork 7.0.0 release is published.")
                 self.assertEqual(MODULE.validate(self.root), state)
 
+    def test_published_security_policy_names_the_seven_line(self):
+        security = MODULE.DOCUMENTS["security"]
+        seven = "The current supported release line is **7.x**"
+        six = "The current supported release line is **6.x**, with stable **6.1.1** published."
+        # Dropping only the Ready sentence must not leave 6.x as the supported line.
+        self.fixture("published")
+        self.replace(security, seven, six)
+        self.rejected("missing published boundary '%s' in SECURITY.md" % seven)
+        self.fixture("published")
+        self.append(security, six)
+        self.rejected("SECURITY.md must name 7.x as its only current supported release line")
+        # Before publication the 7.x line is a claim, not a policy.
+        for state in ("draft", "ready"):
+            with self.subTest(state=state):
+                self.fixture(state)
+                self.append(security, seven + ".")
+                self.rejected("published boundary '%s' remains in SECURITY.md while 7.0 is %s" % (seven, state))
+
     def test_pending_publication_rejected_when_published(self):
         for wording in ("7.0.0 is not published yet.", "7.0 remains unpublished.", "The not-yet-published 7.0.0 line.",
                         "Keep 6.1.1 until 7.0.0 is tagged.", "Keep 6.1.1 until InnoNetwork 7.0.0 is published.",
