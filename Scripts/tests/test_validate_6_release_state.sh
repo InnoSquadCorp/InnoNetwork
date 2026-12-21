@@ -152,10 +152,27 @@ assert_scope_change_rejected docs/ROADMAP.md \
   's/## 6.0.0 Included Capabilities/## 6.1.0 Candidate Scope/' 'a split roadmap'
 # validate_7_release_state.py owns the 7.0 lifecycle and its tests run below.
 # The 6.x gate must not pin 7.0 to one state, or approving 7.0 would break it.
+# It pins the 7.0 inventory only until 7.0.0 is published; later releases
+# change the inventory under the symbol-budget gates.
 for seven_status in draft ready published; do
   sed "1s/.*/<!-- release-status: $seven_status -->/" "$repo_root/docs/releases/7.0.0.md" \
     > "$scratch/docs/releases/7.0.0.md"
   bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" >/dev/null
+  sed 's/1771/1772/g' "$repo_root/Scripts/symbols/budgets.tsv" > "$scratch/Scripts/symbols/budgets.tsv"
+  sed 's/1,771/1,772/g' "$repo_root/Scripts/symbols/README.md" > "$scratch/Scripts/symbols/README.md"
+  if bash "$scratch/Scripts/validate_6_release_state.sh" \
+    --expect "$current_state" > "$scratch/rejection.log" 2>&1; then
+    if [[ "$seven_status" != "published" ]]; then
+      echo "7.0 inventory test: accepted an inventory increase while 7.0 is $seven_status" >&2
+      exit 1
+    fi
+  elif [[ "$seven_status" == "published" ]]; then
+    cat "$scratch/rejection.log" >&2
+    echo "7.0 inventory test: kept the 7.0 inventory pinned after 7.0.0 was published" >&2
+    exit 1
+  fi
+  cp "$repo_root/Scripts/symbols/budgets.tsv" "$scratch/Scripts/symbols/budgets.tsv"
+  cp "$repo_root/Scripts/symbols/README.md" "$scratch/Scripts/symbols/README.md"
 done
 cp "$repo_root/docs/releases/7.0.0.md" "$scratch/docs/releases/7.0.0.md"
 # Without the 7.0 notes, the tree must carry the published 6.1 inventory again.

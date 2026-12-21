@@ -196,6 +196,7 @@ require_contains '1,362 Provisionally Stable, and 33 SPI.' "$notes"
 total=1702
 stable=307
 provisional=1362
+pin_inventory=1
 if [[ "$current_minor" == "1" ]]; then
   # The archived roadmap is immutable; the canonical minor notes have their
   # own Draft/Ready/published contract. Ready alone never proves publication.
@@ -204,13 +205,18 @@ if [[ "$current_minor" == "1" ]]; then
     # The 7.0 line may change the inventory, never a 6.x publication
     # statement. Its own Draft/Ready/published state is checked by
     # Scripts/validate_7_release_state.py, so approving 7.0 leaves this
-    # historical 6.x contract intact.
-    total=1771
-    stable=370
-    provisional=1368
-    require_line '| **Total** | **1,771** |' "$symbols"
-    require_line '| Stable consumer API | 370 |' "$symbols"
-    require_line '| Provisionally Stable consumer API | 1,368 |' "$symbols"
+    # historical 6.x contract intact. Once 7.0.0 is published, later
+    # releases change the inventory under the symbol-budget gates.
+    if [[ "$(sed -n '1p' "$validation_root/$seven_notes_path")" == '<!-- release-status: published -->' ]]; then
+      pin_inventory=0
+    else
+      total=1771
+      stable=370
+      provisional=1368
+      require_line '| **Total** | **1,771** |' "$symbols"
+      require_line '| Stable consumer API | 370 |' "$symbols"
+      require_line '| Provisionally Stable consumer API | 1,368 |' "$symbols"
+    fi
   else
     total=1764
     stable=367
@@ -225,12 +231,14 @@ else
   require_line '| Stable consumer API | 307 |' "$symbols"
   require_line '| Provisionally Stable consumer API | 1,362 |' "$symbols"
 fi
-require_line '| `@_spi(GeneratedClientSupport)` | 33 |' "$symbols"
-require_budget TOTAL "$total" "$budgets"
-require_budget STABLE_CONSUMER "$stable" "$tier_budgets"
-require_budget PROVISIONAL "$provisional" "$tier_budgets"
-require_budget SPI 33 "$tier_budgets"
-require_budget TOTAL "$total" "$tier_budgets"
+if [[ "$pin_inventory" == "1" ]]; then
+  require_line '| `@_spi(GeneratedClientSupport)` | 33 |' "$symbols"
+  require_budget TOTAL "$total" "$budgets"
+  require_budget STABLE_CONSUMER "$stable" "$tier_budgets"
+  require_budget PROVISIONAL "$provisional" "$tier_budgets"
+  require_budget SPI 33 "$tier_budgets"
+  require_budget TOTAL "$total" "$tier_budgets"
+fi
 
 if [[ "$state" == "draft" ]]; then
   require_line "Status: Draft (unreleased)" "$notes"
