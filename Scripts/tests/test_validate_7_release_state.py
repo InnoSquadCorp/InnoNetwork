@@ -241,24 +241,32 @@ class SevenReleaseStateTests(unittest.TestCase):
     def test_changelog_rules(self):
         changelog = MODULE.DOCUMENTS["changelog"]
         entry = "## [7.0.0] - " + RELEASE_DATE
-        cases = (
-            ("ready", entry, "## [7.0.0] - 2020-01-03", "must follow Unreleased and match the release date"),
-            ("ready", entry, "## [7.0.0]", "must follow Unreleased and match the release date"),
-            ("ready", entry, "## [7.0.0-rc.1] - " + RELEASE_DATE, "must follow Unreleased and match the release date"),
-            ("ready", entry, entry + "\n\n" + entry, "must follow Unreleased and match the release date"),
-            ("ready", "## [Unreleased]", "## [Unreleased]\n\n## [Unreleased]", "exactly one leading Unreleased heading"),
-            ("ready", "## [Unreleased]\n\n", "", "exactly one leading Unreleased heading"),
-            ("draft", "## [6.1.1]", "## [7.0.0] - 2020-01-02\n\n## [6.1.1]", "Draft 7.0 cannot have a 7.0.0 changelog entry"),
-        )
+        cases = [("draft", "## [6.1.1]", "## [7.0.0] - 2020-01-02\n\n## [6.1.1]",
+                  "Draft 7.0 cannot have a 7.0.0 changelog entry")]
+        for state in ("ready", "published"):
+            cases += [
+                (state, entry, "## [7.0.0] - 2020-01-03", "must match the release date"),
+                (state, entry, "## [7.0.0]", "must match the release date"),
+                (state, entry, "## [7.0.0-rc.1] - " + RELEASE_DATE, "must match the release date"),
+                (state, entry, entry + "\n\n" + entry, "must match the release date"),
+                (state, "## [Unreleased]", "## [Unreleased]\n\n## [Unreleased]", "exactly one leading Unreleased heading"),
+                (state, "## [Unreleased]\n\n", "", "exactly one leading Unreleased heading"),
+            ]
         for state, old, new, message in cases:
             with self.subTest(state=state, new=new):
                 self.fixture(state)
                 self.replace(changelog, old, new)
                 self.rejected(message)
-        self.fixture("ready")
-        self.replace(changelog, entry + "\n", "")
-        self.replace(changelog, "## [6.1.1] - 2019-12-01", "## [6.1.1] - 2019-12-01\n\n" + entry)
-        self.rejected("must follow Unreleased and match the release date")
+        # Nothing can be released after an unpublished 7.0.0, but patch
+        # releases after its publication add their entries above it.
+        for state in ("ready", "published"):
+            with self.subTest(state=state, entry="below the newest release"):
+                self.fixture(state)
+                self.replace(changelog, "## [Unreleased]\n\n", "## [Unreleased]\n\n## [7.0.1] - 2020-02-01\n\n")
+                if state == "published":
+                    self.assertEqual(MODULE.validate(self.root), state)
+                else:
+                    self.rejected("the Ready 7.0.0 changelog entry must follow Unreleased")
 
     def test_api_heading_follows_the_state(self):
         api = MODULE.DOCUMENTS["api"]

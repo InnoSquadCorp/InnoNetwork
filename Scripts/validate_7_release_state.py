@@ -249,8 +249,12 @@ def validate(root, ref=None):
     if state == "draft":
         require(not seven_headings, "Draft 7.0 cannot have a 7.0.0 changelog entry")
     else:
-        require(seven_headings == ["## [7.0.0] - " + release_date] and headings[1] == seven_headings[0],
-                "the 7.0.0 changelog entry must follow Unreleased and match the release date")
+        require(seven_headings == ["## [7.0.0] - " + release_date],
+                "the 7.0.0 changelog entry must match the release date")
+        # Nothing is released after 7.0.0 before it is published; later
+        # releases add their entries between Unreleased and 7.0.0.
+        require(state == "published" or headings[1] == seven_headings[0],
+                "the Ready 7.0.0 changelog entry must follow Unreleased")
 
     api_headings = [line for line in documents["api"].splitlines() if line.startswith("### 7.0 compatibility reset")]
     require(api_headings == [API_HEADINGS[state]], "API_STABILITY.md requires the heading '%s'" % API_HEADINGS[state])
