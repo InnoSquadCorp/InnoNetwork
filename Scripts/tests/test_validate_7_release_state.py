@@ -232,7 +232,8 @@ class SevenReleaseStateTests(unittest.TestCase):
                 self.append(MODULE.DOCUMENTS["readme"], "Keep 6.1.1 until `7.0.0` is published, and switch when "
                             "7.0.0 is released, once 7.0 is published, or after 7.0.0 has been published. "
                             "Adopt this version when InnoNetwork 7.0.0 is published, once the 7.0.0 release is "
-                            "published, or after the InnoNetwork 7.0.0 release is published.")
+                            "published, or after the InnoNetwork 7.0.0 release is published. "
+                            "Upgrade when the latest stable release is 7.0.0.")
                 self.assertEqual(MODULE.validate(self.root), state)
 
     def test_published_security_policy_names_the_seven_line(self):
@@ -243,9 +244,16 @@ class SevenReleaseStateTests(unittest.TestCase):
         self.fixture("published")
         self.replace(security, seven, six)
         self.rejected("missing published boundary '%s' in SECURITY.md" % seven)
+        # Another current line is rejected however it is emphasized.
+        for other in (six, "The current supported release line is `6.x`.",
+                      "The current supported release line is 6.x.", "The current supported release lines are 6.x and 7.x."):
+            with self.subTest(other=other):
+                self.fixture("published")
+                self.append(security, other)
+                self.rejected("SECURITY.md must name 7.x as its only current supported release line")
         self.fixture("published")
-        self.append(security, six)
-        self.rejected("SECURITY.md must name 7.x as its only current supported release line")
+        self.replace(security, seven, seven + ", with stable **7.0.0** published.")
+        self.assertEqual(MODULE.validate(self.root), "published")
         # Before publication the 7.x line is a claim, not a policy.
         for state in ("draft", "ready"):
             with self.subTest(state=state):

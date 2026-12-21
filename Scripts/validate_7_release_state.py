@@ -118,8 +118,9 @@ DRAFT_WORDING = (
     r"\b" + SEVEN + r" draft\b",
     r"\b" + SEVEN + r" is (?:a|an unreleased) draft\b",
 )
-# A conditional such as "when InnoNetwork 7.0.0 is published" describes the
-# future. Python lookbehinds have a fixed width, so each form is listed.
+# A conditional such as "when InnoNetwork 7.0.0 is published" or "when the
+# latest stable release is 7.0.0" describes the future. Python lookbehinds
+# have a fixed width, so each form is listed.
 CONDITIONAL = "".join(
     "(?<!%s%s)" % (word, filler)
     for word in ("until", "when", "once", "after", "before", "if", "unless")
@@ -128,7 +129,8 @@ CONDITIONAL = "".join(
 PUBLICATION_CLAIMS = (
     CONDITIONAL + r"\b" + SEVEN + r"(?: release)? (?:is|was|has been) (?:now )?"
     r"(?:published|released|the latest (?:tagged )?stable release)\b",
-    r"\b(?:latest (?:tagged )?stable release is|published|released|shipped in) (?:InnoNetwork )?" + SEVEN + r"\b",
+    CONDITIONAL + r"\b(?:latest (?:tagged )?stable release is|published|released|shipped in) (?:InnoNetwork )?"
+    + SEVEN + r"\b",
     r"\bcurrent supported release line is (?:\*\*)?7\.x\b",
     r"\b7\.x is the (?:actively |current )?supported\b",
 )
@@ -286,9 +288,11 @@ def validate(root, ref=None):
                     require(phrase not in normalized[key],
                             "%s boundary '%s' remains in %s while 7.0 is %s" % (owner, phrase, DOCUMENTS[key], state))
     if state == "published":
-        # Publication moves the security support line; a 6.x statement cannot stay beside it.
-        support_lines = re.findall(r"current supported release line is \*\*([^*]+)\*\*", normalized["security"],
-                                   re.IGNORECASE)
+        # Publication moves the security support line; no other current line
+        # may stay beside it, however it is emphasized.
+        security = re.sub(r"[*_`]", "", normalized["security"])
+        support_lines = [line.rstrip(".,;:") for line in re.findall(
+            r"current supported release lines? (?:is|are) (\S+)", security, re.IGNORECASE)]
         require(support_lines == ["7.x"],
                 "SECURITY.md must name 7.x as its only current supported release line once 7.0.0 is published")
     for path, banner in TRANSLATED_DRAFT_BANNERS.items():
