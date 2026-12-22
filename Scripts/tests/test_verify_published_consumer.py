@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = 'a' * 40
+# `RemovedIn<major>.swift` files keep a major release's removed public names
+# only as `unavailable` declarations.
+REMOVED_DECLARATION = re.compile(
+    r'^\s*public\s+(?:static\s+)?(struct|class|enum|protocol|actor|typealias|func)\s+(\w+)', re.MULTILINE)
 
 
 class PublicConsumerTests(unittest.TestCase):
@@ -110,6 +115,28 @@ else:raise SystemExit('unexpected command')
             if 'manifest' in record:
                 self.assertIn('revision: "' + SHA + '"', record['manifest'])
                 self.assertNotIn('exact:', record['manifest'])
+
+    def test_consumer_source_uses_no_name_a_major_release_removed(self):
+        # Only the Release workflow compiles this source, so a removed name
+        # would otherwise first fail there, after every PR check passed.
+        stubs = sorted(ROOT.glob('Sources/**/RemovedIn*.swift'))
+        if not stubs:
+            self.skipTest('no RemovedIn*.swift stubs to check against')
+        removed = []
+        for stub in stubs:
+            for kind, name in REMOVED_DECLARATION.findall(stub.read_text(encoding='utf-8')):
+                # A removed method is matched as a call, so a word in a
+                # comment or an unrelated local name cannot match it.
+                removed.append((name, r'\.' + name + r'\(' if kind == 'func' else r'\b' + name + r'\b'))
+        self.assertTrue(removed, 'RemovedIn*.swift declarations were not recognized')
+        result = self.run_fixture('--candidate')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sources = {r['source'] for r in self.records() if 'source' in r}
+        self.assertTrue(sources)
+        for source in sources:
+            code = re.sub(r'//[^\n]*', '', source)
+            used = sorted(name for name, pattern in removed if re.search(pattern, code))
+            self.assertEqual(used, [], 'the release consumer uses removed public names')
 
     def test_bad_identity_and_process_failures_never_leave_success_receipt(self):
         for failure in ('wrong-sha', 'wrong-version', 'wrong-source', 'branch', 'duplicate', 'missing',
