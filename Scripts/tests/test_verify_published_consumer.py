@@ -17,6 +17,25 @@ REMOVED_DECLARATION = re.compile(
     r'^\s*public\s+(?:static\s+)?(struct|class|enum|protocol|actor|typealias|func)\s+(\w+)', re.MULTILINE)
 
 
+def removed_public_names(stubs):
+    """Each removed name with the pattern that finds a use of it."""
+    removed = []
+    for stub in stubs:
+        for kind, name in REMOVED_DECLARATION.findall(stub.read_text(encoding='utf-8')):
+            # A removed method is found as a member reference, called or used
+            # as a value; a removed type as a whole word.
+            pattern = r'\.' + name + r'\b' if kind == 'func' else r'\b' + name + r'\b'
+            removed.append((name, re.compile(pattern)))
+    return removed
+
+
+def removed_names_used(source, removed):
+    # The whole source is searched, comments included: stripping comments
+    # without parsing Swift strings would also cut the code after `//` in a
+    # URL literal, and a removed name there would go unseen.
+    return sorted(name for name, pattern in removed if pattern.search(source))
+
+
 class PublicConsumerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -122,21 +141,34 @@ else:raise SystemExit('unexpected command')
         stubs = sorted(ROOT.glob('Sources/**/RemovedIn*.swift'))
         if not stubs:
             self.skipTest('no RemovedIn*.swift stubs to check against')
-        removed = []
-        for stub in stubs:
-            for kind, name in REMOVED_DECLARATION.findall(stub.read_text(encoding='utf-8')):
-                # A removed method is matched as a call, so a word in a
-                # comment or an unrelated local name cannot match it.
-                removed.append((name, r'\.' + name + r'\(' if kind == 'func' else r'\b' + name + r'\b'))
+        removed = removed_public_names(stubs)
         self.assertTrue(removed, 'RemovedIn*.swift declarations were not recognized')
         result = self.run_fixture('--candidate')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         sources = {r['source'] for r in self.records() if 'source' in r}
         self.assertTrue(sources)
         for source in sources:
-            code = re.sub(r'//[^\n]*', '', source)
-            used = sorted(name for name, pattern in removed if re.search(pattern, code))
-            self.assertEqual(used, [], 'the release consumer uses removed public names')
+            self.assertEqual(removed_names_used(source, removed), [],
+                             'the release consumer uses removed public names')
+
+    def test_removed_name_detector_finds_every_kind_of_use(self):
+        stub = Path(self.temp.name) / 'RemovedIn99.swift'
+        stub.write_text('public struct GoneClient {}\n'
+                        'extension Config {\n'
+                        '    public static func gone(baseURL: URL) -> Config { Config() }\n'
+                        '}\n', encoding='utf-8')
+        removed = removed_public_names([stub])
+        cases = {
+            'let make = Config.gone': ['gone'],
+            'let config = Config.gone(baseURL: url)': ['gone'],
+            'let config: Config = .gone(baseURL: url)': ['gone'],
+            'let url = URL(string: "https://example.invalid"); _ = GoneClient()': ['GoneClient'],
+            '// GoneClient was removed': ['GoneClient'],
+            'let gone = 1; let goneClient = Config.goneAway; let x: GoneClients': [],
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(removed_names_used(source, removed), expected)
 
     def test_bad_identity_and_process_failures_never_leave_success_receipt(self):
         for failure in ('wrong-sha', 'wrong-version', 'wrong-source', 'branch', 'duplicate', 'missing',
