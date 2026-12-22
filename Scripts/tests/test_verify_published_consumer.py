@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,29 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = 'a' * 40
+# `RemovedIn<major>.swift` files keep a major release's removed public names
+# only as `unavailable` declarations.
+REMOVED_DECLARATION = re.compile(
+    r'^\s*public\s+(?:static\s+)?(struct|class|enum|protocol|actor|typealias|func)\s+(\w+)', re.MULTILINE)
+
+
+def removed_public_names(stubs):
+    """Each removed name with the pattern that finds a use of it."""
+    removed = []
+    for stub in stubs:
+        for kind, name in REMOVED_DECLARATION.findall(stub.read_text(encoding='utf-8')):
+            # A removed method is found as a member reference, called or used
+            # as a value; a removed type as a whole word.
+            pattern = r'\.' + name + r'\b' if kind == 'func' else r'\b' + name + r'\b'
+            removed.append((name, re.compile(pattern)))
+    return removed
+
+
+def removed_names_used(source, removed):
+    # The whole source is searched, comments included: stripping comments
+    # without parsing Swift strings would also cut the code after `//` in a
+    # URL literal, and a removed name there would go unseen.
+    return sorted(name for name, pattern in removed if pattern.search(source))
 
 
 class PublicConsumerTests(unittest.TestCase):
@@ -110,6 +134,41 @@ else:raise SystemExit('unexpected command')
             if 'manifest' in record:
                 self.assertIn('revision: "' + SHA + '"', record['manifest'])
                 self.assertNotIn('exact:', record['manifest'])
+
+    def test_consumer_source_uses_no_name_a_major_release_removed(self):
+        # Only the Release workflow compiles this source, so a removed name
+        # would otherwise first fail there, after every PR check passed.
+        stubs = sorted(ROOT.glob('Sources/**/RemovedIn*.swift'))
+        if not stubs:
+            self.skipTest('no RemovedIn*.swift stubs to check against')
+        removed = removed_public_names(stubs)
+        self.assertTrue(removed, 'RemovedIn*.swift declarations were not recognized')
+        result = self.run_fixture('--candidate')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sources = {r['source'] for r in self.records() if 'source' in r}
+        self.assertTrue(sources)
+        for source in sources:
+            self.assertEqual(removed_names_used(source, removed), [],
+                             'the release consumer uses removed public names')
+
+    def test_removed_name_detector_finds_every_kind_of_use(self):
+        stub = Path(self.temp.name) / 'RemovedIn99.swift'
+        stub.write_text('public struct GoneClient {}\n'
+                        'extension Config {\n'
+                        '    public static func gone(baseURL: URL) -> Config { Config() }\n'
+                        '}\n', encoding='utf-8')
+        removed = removed_public_names([stub])
+        cases = {
+            'let make = Config.gone': ['gone'],
+            'let config = Config.gone(baseURL: url)': ['gone'],
+            'let config: Config = .gone(baseURL: url)': ['gone'],
+            'let url = URL(string: "https://example.invalid"); _ = GoneClient()': ['GoneClient'],
+            '// GoneClient was removed': ['GoneClient'],
+            'let gone = 1; let goneClient = Config.goneAway; let x: GoneClients': [],
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(removed_names_used(source, removed), expected)
 
     def test_bad_identity_and_process_failures_never_leave_success_receipt(self):
         for failure in ('wrong-sha', 'wrong-version', 'wrong-source', 'branch', 'duplicate', 'missing',

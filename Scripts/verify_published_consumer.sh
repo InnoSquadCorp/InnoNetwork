@@ -110,7 +110,12 @@ enum ReleaseConsumer {
             method: .get, path: "/health", auth: .anonymous, responseDecoder: .noContent())
         precondition(request.path == "/health")
         let client = DefaultNetworkClient(configuration: .safeDefaults(baseURL: url))
-        _ = OperationNetworkClient(client: client)
+        // 7.0 starts operation handles on the client itself. The handle is
+        // cancelled at once and its deadline has already passed, so the
+        // operation ends at admission and never reaches the network.
+        let operation = client.start(request, deadline: NetworkOperationDeadline(after: .zero))
+        operation.cancel()
+        precondition(operation.isCancelled)
         #if RELEASE_CONSUMER_MACROS
         precondition(HealthEndpoint().path == "/health")
         #endif
