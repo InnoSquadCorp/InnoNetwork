@@ -378,6 +378,11 @@ public actor WebSocketManager {
     /// for a reconnect attempt, has no close handshake to wait for: the
     /// transport is cancelled and the task ends at once with
     /// ``WebSocketCloseDisposition/manual(_:)``.
+    ///
+    /// For an open socket this method can return while the task is still
+    /// ``WebSocketState/disconnecting``. To learn when the task has ended,
+    /// observe ``WebSocketTask/state`` or the
+    /// ``WebSocketEvent/disconnected(_:)`` event.
     public func disconnect(_ task: WebSocketTask, closeCode: WebSocketCloseCode = .normalClosure) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }
