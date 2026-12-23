@@ -368,11 +368,12 @@ public actor WebSocketManager {
     /// Closes the connection with `closeCode`.
     ///
     /// An open socket sends a close frame, and the task ends with
-    /// ``WebSocketCloseDisposition/manual(_:)`` when the system reports the
-    /// close. The system can report it as soon as it has sent the frame, so
-    /// that end does not show that the peer received the frame or replied to
-    /// it. Without a report within the configured close-handshake timeout, the
-    /// transport is cancelled and the task ends with
+    /// ``WebSocketCloseDisposition/manual(_:)`` when the manager processes the
+    /// system's report of the close. The system can report it as soon as it
+    /// has sent the frame, so that end does not show that the peer received
+    /// the frame or replied to it. If the manager has not processed a report
+    /// within the configured close-handshake timeout, the transport is
+    /// cancelled and the task ends with
     /// ``WebSocketCloseDisposition/handshakeTimeout(_:)``.
     /// A socket whose opening handshake has not finished, or that is waiting
     /// for a reconnect attempt, has no close handshake to wait for: the

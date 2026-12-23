@@ -58,9 +58,9 @@ public struct WebSocketLivenessPack: Sendable {
     ///     `1`.
     ///   - closeHandshakeTimeout: How long a task may stay
     ///     ``WebSocketState/disconnecting`` after
-    ///     ``WebSocketManager/disconnect(_:closeCode:)`` while the system has
-    ///     not reported the close. The connection is then cancelled. Negative
-    ///     values are clamped to `.zero`.
+    ///     ``WebSocketManager/disconnect(_:closeCode:)`` while the manager has
+    ///     not processed the system's report of the close. The connection is
+    ///     then cancelled. Negative values are clamped to `.zero`.
     public init(
         heartbeatInterval: TimeInterval = 15,
         pongTimeout: TimeInterval = 5,
