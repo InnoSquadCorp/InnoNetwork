@@ -10,7 +10,7 @@ InnoNetwork es una biblioteca Swift de redes asíncronas y tipadas para platafor
 - **También Android y Web.** Las fuentes release candidate 1.0.0 de Android (OkHttp) y Web/React están en [`Platforms`](Platforms/README.md).
 - **Listo para agentes de código.** Incluye una [skill para Claude Code y Codex](skills/README.md) que enseña la API actual a los agentes.
 
-> **7.0.0 aprobada, aún sin publicar.** El contenido de 7.0.0 está aprobado, pero la versión todavía no se ha publicado. Hasta que se publiquen el tag `7.0.0` y su GitHub Release, 6.1.1 sigue siendo la versión actual y es la que documenta este README. Para los cambios incompatibles, consulta la [guía de migración a 7.0](docs/Migration-7.0.0.md).
+> **7.0.0 aprobada, aún sin publicar.** El contenido de 7.0.0 está aprobado, pero la versión todavía no se ha publicado. Hasta que se publiquen el tag `7.0.0` y su GitHub Release, 6.1.1 sigue siendo la versión actual y es la que documenta este README. Para los cambios incompatibles, consulta la [guía de migración a 7.0](docs/Migration-7.0.0.md). El README del tag `7.0.0` conserva este texto de 6.1.1, y algunos de sus ejemplos no compilan con 7.0.0. Para usar 7.0.0 cuando esté publicada, cambia la versión del ejemplo de instalación a `7.0.0` y sigue esa guía.
 
 ## Requisitos e instalación
 
