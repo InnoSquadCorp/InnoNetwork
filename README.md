@@ -36,7 +36,7 @@ optional product selected only when that capability is required.
 - **Android and Web, too.** Android (OkHttp) and Web/React 1.0.0 release-candidate sources live under [`Platforms`](Platforms/README.md).
 - **Ready for coding agents.** A bundled [Claude Code and Codex skill](skills/README.md) teaches agents the current API.
 
-> **7.0.0 approved, not yet published.** `7.0.0` is approved for release; readiness is not publication. Until the `7.0.0` tag and GitHub Release are published, 6.1.1 remains the current release and is what this README documents. For the breaking changes, see the [7.0 migration guide](docs/Migration-7.0.0.md). The README at the `7.0.0` tag keeps this 6.1.1 text, and some of its examples do not compile with 7.0.0. To use 7.0.0 once it is published, change the version in the installation example to `7.0.0` and follow that guide.
+> **7.0.0 release readiness.** `7.0.0` is approved for release; readiness is not publication. Until the `7.0.0` tag and GitHub Release are published, 6.1.1 remains the current release. This README documents 6.1.1, also at the `7.0.0` tag, and some of its examples do not compile with 7.0.0. To use 7.0.0 once it is published, change the version in the installation example to `7.0.0` and follow the [7.0 migration guide](docs/Migration-7.0.0.md).
 
 ## Quick Start
 
@@ -297,7 +297,7 @@ for await event in await manager.events(for: task) {
 
 ## Current release
 
-**6.1.1** is the latest stable release, [published 2026-10-07 UTC](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1).
+**6.1.1** is the stable release this README documents, [published 2026-10-07 UTC](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1).
 The annotated tag resolves to `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`.
 6.1.1 is a documentation/tooling patch with no runtime or public API changes from
 6.1.0. [6.1.0 is published](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.0)

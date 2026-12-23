@@ -10,7 +10,7 @@ InnoNetwork es una biblioteca Swift de redes asíncronas y tipadas para platafor
 - **También Android y Web.** Las fuentes release candidate 1.0.0 de Android (OkHttp) y Web/React están en [`Platforms`](Platforms/README.md).
 - **Listo para agentes de código.** Incluye una [skill para Claude Code y Codex](skills/README.md) que enseña la API actual a los agentes.
 
-> **7.0.0 aprobada, aún sin publicar.** El contenido de 7.0.0 está aprobado, pero la versión todavía no se ha publicado. Hasta que se publiquen el tag `7.0.0` y su GitHub Release, 6.1.1 sigue siendo la versión actual y es la que documenta este README. Para los cambios incompatibles, consulta la [guía de migración a 7.0](docs/Migration-7.0.0.md). El README del tag `7.0.0` conserva este texto de 6.1.1, y algunos de sus ejemplos no compilan con 7.0.0. Para usar 7.0.0 cuando esté publicada, cambia la versión del ejemplo de instalación a `7.0.0` y sigue esa guía.
+> **Estado de preparación de 7.0.0.** El contenido de 7.0.0 está aprobado; la aprobación no equivale a la publicación. Hasta que se publiquen el tag `7.0.0` y su GitHub Release, 6.1.1 sigue siendo la versión actual. Este README documenta 6.1.1, también en el tag `7.0.0`, y algunos de sus ejemplos no compilan con 7.0.0. Para usar 7.0.0 cuando esté publicada, cambia la versión del ejemplo de instalación a `7.0.0` y sigue la [guía de migración a 7.0](docs/Migration-7.0.0.md).
 
 ## Requisitos e instalación
 
@@ -57,7 +57,7 @@ print(user.name)
 
 ## Versión y alcance
 
-La versión estable actual es **6.1.1**, publicada el 2026-10-07 UTC. Corrige documentación y herramientas sin cambiar el runtime ni la API pública de 6.1.0. El tag apunta a `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`. Las siete guías actuales comparten instalación, ejemplos y contratos; el [README inglés](README.md) amplía la referencia.
+La versión estable que documenta este README es **6.1.1**, publicada el 2026-10-07 UTC. Corrige documentación y herramientas sin cambiar el runtime ni la API pública de 6.1.0. El tag apunta a `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`. Las siete guías actuales comparten instalación, ejemplos y contratos; el [README inglés](README.md) amplía la referencia.
 
 [6.1.1 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) · [Release notes](docs/releases/6.1.1.md)
 

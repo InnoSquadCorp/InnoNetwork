@@ -2,10 +2,10 @@
 
 ## 7.0.0 Scope
 
-7.0.0 is approved for release; readiness is not publication. 6.1.1 remains the
-current published release. 7.0.0 is a compatibility reset with one theme — one
-client, one configuration type, one error type — and adds no product or
-dependency:
+7.0.0 is approved for release; readiness is not publication. Until the `7.0.0`
+tag and GitHub Release are published, 6.1.1 remains the current published
+release. 7.0.0 is a compatibility reset with one theme — one client, one
+configuration type, one error type — and adds no product or dependency:
 
 - operation handles start on the client itself, and the 6.x operation-client
   facade, its configuration wrapper and its value-only failure type are

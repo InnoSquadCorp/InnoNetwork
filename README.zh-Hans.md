@@ -10,7 +10,7 @@ InnoNetwork 是面向 Apple 平台的类型安全异步 Swift 网络库。从显
 - **同样支持 Android 与 Web。** Android（OkHttp）和 Web/React 1.0.0 候选版本源码位于 [`Platforms`](Platforms/README.md)。
 - **面向编码代理。** 附带的 [Claude Code 与 Codex 技能](skills/README.md) 向代理说明当前 API。
 
-> **7.0.0 已批准，尚未发布。** 7.0.0 的发布内容已获批准，但该版本尚未发布。在 `7.0.0` 标签和 GitHub Release 发布之前，6.1.1 仍是当前版本，本 README 说明的也是 6.1.1。破坏性变更请参阅 [7.0 迁移指南](docs/Migration-7.0.0.md)。`7.0.0` 标签中的 README 仍保留这些针对 6.1.1 的内容，其中部分示例无法用 7.0.0 编译。7.0.0 发布后如需使用，请将安装示例中的版本改为 `7.0.0`，并以该指南为准。
+> **7.0.0 发布准备状态。** 7.0.0 的发布内容已获批准；批准不等于发布。在 `7.0.0` 标签和 GitHub Release 发布之前，6.1.1 仍是当前版本。本 README 说明的是 6.1.1，在 `7.0.0` 标签中也是如此，其中部分示例无法用 7.0.0 编译。7.0.0 发布后如需使用，请将安装示例中的版本改为 `7.0.0`，并按照 [7.0 迁移指南](docs/Migration-7.0.0.md) 操作。
 
 ## 要求与安装
 
@@ -57,7 +57,7 @@ print(user.name)
 
 ## 当前版本与范围
 
-当前稳定版本为 **6.1.1**，于 2026-10-07 UTC 发布。该补丁修正文档与工具，不改变 6.1.0 的运行时或公共 API。标签对应 `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`。七种语言的当前指南覆盖相同的安装、示例和契约范围；[英文 README](README.md) 提供详细参考。
+本 README 说明的稳定版本为 **6.1.1**，于 2026-10-07 UTC 发布。该补丁修正文档与工具，不改变 6.1.0 的运行时或公共 API。标签对应 `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`。七种语言的当前指南覆盖相同的安装、示例和契约范围；[英文 README](README.md) 提供详细参考。
 
 [6.1.1 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) · [Release notes](docs/releases/6.1.1.md)
 
