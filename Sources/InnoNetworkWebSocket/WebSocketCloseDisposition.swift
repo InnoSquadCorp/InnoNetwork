@@ -61,8 +61,8 @@ public enum WebSocketCloseDisposition: Sendable, Equatable {
     /// unsupported, App Transport Security blocks it, or the redirects loop.
     /// No reconnect.
     case handshakeTerminalNetwork(SendableUnderlyingError)
-    /// Client initiated a close but the peer never acknowledged within
-    /// the handshake timeout. Treated as terminal.
+    /// Client initiated a close but the system did not report it within
+    /// the close-handshake timeout. Treated as terminal.
     case handshakeTimeout(WebSocketCloseCode)
     /// A transport-level error surfaced after the handshake completed
     /// (e.g. ping timeout, read error). Reconnect attempted.

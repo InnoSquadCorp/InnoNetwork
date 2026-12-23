@@ -56,9 +56,10 @@ public struct WebSocketLivenessPack: Sendable {
     ///   - maxMissedPongs: Consecutive missed heartbeat pongs that end the
     ///     connection as a ping timeout. Values lower than `1` are clamped to
     ///     `1`.
-    ///   - closeHandshakeTimeout: How long a close waits for the peer's
-    ///     close frame before the connection is cancelled. Negative values are
-    ///     clamped to `.zero`.
+    ///   - closeHandshakeTimeout: How long
+    ///     ``WebSocketManager/disconnect(_:closeCode:)`` waits for the system
+    ///     to report the close before the connection is cancelled. Negative
+    ///     values are clamped to `.zero`.
     public init(
         heartbeatInterval: TimeInterval = 15,
         pongTimeout: TimeInterval = 5,
