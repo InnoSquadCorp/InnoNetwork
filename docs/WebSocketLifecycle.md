@@ -130,8 +130,19 @@ usually within milliseconds, whatever the peer does.
 `didCloseWith`. When it runs out first, the manager cancels the connection and
 ends the task `disconnected` with `.handshakeTimeout(closeCode)`. The callback
 can be missing, or it can still be waiting behind other events of the same
-manager, for example while a callback handler runs. An application that needs
-the peer's answer has to ask for it in its own messages before it disconnects.
+manager, for example while a callback handler runs.
+
+The close frame is best effort. Foundation closes the connection right after it
+has queued the frame, without waiting for the frame to be written, and the
+network stack orders that work by priority. The manager therefore calls
+`cancel(with:reason:)` at user-initiated QoS, whatever the priority of the task
+that called `disconnect`, so that the close does not overtake the frame. The
+peer can still miss it, for example when the network is gone, or when the peer
+is sending at that moment and stops at its own write error before it reads the
+frame. It then sees an abnormal closure (`1006`). `.manual(closeCode)` does not
+show whether the peer received the frame. If the peer must learn why the
+connection ends, send the reason as an application message and wait for the
+answer before you disconnect, or let the peer close the connection.
 
 ## Auto-reconnect invariants
 

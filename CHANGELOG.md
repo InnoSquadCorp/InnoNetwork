@@ -7,9 +7,9 @@ Versioning.
 
 ## [Unreleased]
 
-These entries cover the Android and Web 1.0.0 release candidates under
-`Platforms/`. They follow their own version lines and are not part of the
-Swift 7.0.0 release.
+Swift changes since 7.0.0 come first in each list. The other entries cover the
+Android and Web 1.0.0 release candidates under `Platforms/`. They follow their
+own version lines and are not part of a Swift release.
 
 ### Added
 
@@ -36,6 +36,12 @@ Swift 7.0.0 release.
   current `main` rather than presenting Android/Web as full API mirrors.
 
 ### Fixed
+
+- Send the WebSocket close frame ahead of the connection's end when
+  `disconnect(_:closeCode:)` or `disconnectAll(closeCode:)` runs below
+  user-initiated priority. Foundation closes the connection without waiting for
+  the frame, and the close could overtake it, so the server saw an abnormal
+  closure (`1006`) instead of the close code. The frame remains best effort.
 
 - Decode Android typed responses on an injectable dispatcher, defaulting to
   `Dispatchers.Default`, rather than blocking the caller's main thread.

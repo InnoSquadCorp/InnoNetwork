@@ -70,6 +70,31 @@ struct WebSocketHandshakeDisconnectTests {
         }
         #expect(code == .normalClosure)
     }
+
+    /// Below user-initiated QoS, Foundation's close can overtake its own close
+    /// frame. This checks the priority of the request, not the frame's arrival:
+    /// the frame is best effort, so a test that waits for it would be flaky.
+    @Test(
+        "Disconnect requests the close at user-initiated priority",
+        arguments: [TaskPriority.background, .medium]
+    )
+    func disconnectRequestsCloseAtUserInitiatedPriority(callerPriority: TaskPriority) async throws {
+        let harness = StubMessagingHarness(closeHandshakeTimeout: .seconds(3), clock: TestClock())
+        let task = try await harness.connectAndReady()
+
+        let disconnect = Task.detached(priority: callerPriority) {
+            await harness.manager.disconnect(task, closeCode: .normalClosure)
+        }
+        // Awaiting `disconnect` first would raise its priority to this test's.
+        let closeRequested = await waitUntil(timeout: .seconds(5)) {
+            harness.stubTask.cancelledCloseCode != nil
+        }
+        #expect(closeRequested)
+        await disconnect.value
+
+        let qosClass = try #require(harness.stubTask.cancelledQoSClass)
+        #expect(qosClass.rawValue >= QOS_CLASS_USER_INITIATED.rawValue)
+    }
 }
 
 private func waitUntil(

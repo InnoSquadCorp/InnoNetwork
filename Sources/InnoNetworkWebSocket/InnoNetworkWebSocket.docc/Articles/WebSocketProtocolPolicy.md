@@ -69,13 +69,16 @@ recognize:
 |---------------------------------------|-----------------------------------------|
 | Malformed application message         | ``WebSocketCloseCode/invalidFramePayloadData`` (1007) |
 | Server policy rejection (e.g. quota)  | ``WebSocketCloseCode/policyViolation`` (1008) |
-| Application-version mismatch          | ``WebSocketCloseCode/internalServerError`` (1011) with reason |
+| Application-version mismatch          | ``WebSocketCloseCode/internalServerError`` (1011) |
 | Client-initiated close (logout)       | ``WebSocketCloseCode/normalClosure`` (1000) |
 
 Closing with a precise code lets reconnect logic on both sides
 distinguish "transient transport hiccup, reconnect" from "application
-protocol mismatch, do not reconnect". See <doc:CloseCodes> for the full
-disposition mapping the manager uses to gate reconnect.
+protocol mismatch, do not reconnect". The code is best effort and
+``WebSocketManager/disconnect(_:closeCode:)`` sends no reason text, so send
+anything the server must know as an application message first. See
+<doc:CloseCodes> for the full disposition mapping the manager uses to gate
+reconnect.
 
 ## Compression (deflate) on URLSession
 

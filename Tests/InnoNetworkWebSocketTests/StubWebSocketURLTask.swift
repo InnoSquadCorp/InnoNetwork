@@ -33,6 +33,7 @@ final class StubWebSocketURLTask: WebSocketURLTask, @unchecked Sendable {
         var pendingPong: (@Sendable (Error?) -> Void)?
         var cancelledCloseCode: URLSessionWebSocketTask.CloseCode?
         var cancelledReason: Data?
+        var cancelledQoSClass: qos_class_t?
         var didCancelUnconditionally = false
         var maximumMessageSize: Int = 1 * 1024 * 1024
         var recordedCloseCode: URLSessionWebSocketTask.CloseCode = .invalid
@@ -206,9 +207,11 @@ final class StubWebSocketURLTask: WebSocketURLTask, @unchecked Sendable {
     }
 
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        let qosClass = qos_class_self()
         stateLock.withLock { state in
             state.cancelledCloseCode = closeCode
             state.cancelledReason = reason
+            state.cancelledQoSClass = qosClass
         }
     }
 
@@ -303,6 +306,11 @@ final class StubWebSocketURLTask: WebSocketURLTask, @unchecked Sendable {
     var pingCount: Int { stateLock.withLock { $0.pingCount } }
     var cancelledCloseCode: URLSessionWebSocketTask.CloseCode? {
         stateLock.withLock { $0.cancelledCloseCode }
+    }
+
+    /// QoS class of the thread that called `cancel(with:reason:)`.
+    var cancelledQoSClass: qos_class_t? {
+        stateLock.withLock { $0.cancelledQoSClass }
     }
 
     var didCancelUnconditionally: Bool {
