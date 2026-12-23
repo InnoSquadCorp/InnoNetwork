@@ -22,10 +22,11 @@ Stable compatibility promise.
 ## Current sizes (InnoNetwork 6.0.0 release baseline)
 
 This table includes the published 6.1.0 encoded-request addition.
-It also includes the unreleased 7.0 draft on this branch. The published 6.1.1
-inventory is 1,764 declarations; the 7.0 draft removes the operation-client
-facade and adds the typed error model, the expired resumable-session error
-and the terminal WebSocket handshake network disposition, for a net change of +7.
+It also includes the approved 7.0.0 compatibility reset; readiness is not
+publication. The published 6.1.1 inventory is 1,764 declarations; 7.0.0 removes
+the operation-client facade and adds the typed error model, the expired
+resumable-session error and the terminal WebSocket handshake network
+disposition, for a net change of +7.
 The inventory contains
 1,771 public runtime declarations and 12 separately inventoried compiler-host declarations.
 The heading retains the historical 6.0 baseline contract;

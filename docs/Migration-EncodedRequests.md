@@ -79,8 +79,8 @@ release and application-specific gates remain separate from Core publication.
 
 ## Operation client generic wrappers
 
-> The unreleased 7.0 draft removes `OperationNetworkClient`; `start` is
-> available on the client itself, so these extensions are not needed there.
+> 7.0.0 removes `OperationNetworkClient`; `start` is available on the client
+> itself, so these extensions are not needed there.
 > See [the 7.0 migration guide](Migration-7.0.0.md). The text below describes
 > the published 6.1 line.
 
@@ -103,7 +103,7 @@ extension OperationNetworkClient {
 After (compiles with both 6.0 and 6.1):
 
 This block describes the published 6.1 line and is not compiled against the
-7.0 draft on this branch, where `OperationNetworkClient` is unavailable.
+7.0.0 sources, where `OperationNetworkClient` is unavailable.
 
 ```swift
 import InnoNetwork

@@ -36,7 +36,7 @@ optional product selected only when that capability is required.
 - **Android and Web, too.** Android (OkHttp) and Web/React 1.0.0 release-candidate sources live under [`Platforms`](Platforms/README.md).
 - **Ready for coding agents.** A bundled [Claude Code and Codex skill](skills/README.md) teaches agents the current API.
 
-> **7.0 draft on this branch.** This branch carries an unreleased 7.0 draft. 6.1.1 remains the current release and is what this README documents. For the draft's breaking changes, see the [7.0 migration guide](docs/Migration-7.0.0.md).
+> **7.0.0 approved, not yet published.** `7.0.0` is approved for release; readiness is not publication. Until the `7.0.0` tag and GitHub Release are published, 6.1.1 remains the current release and is what this README documents. For the breaking changes, see the [7.0 migration guide](docs/Migration-7.0.0.md).
 
 ## Quick Start
 

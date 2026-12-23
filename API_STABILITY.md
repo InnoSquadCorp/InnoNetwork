@@ -8,6 +8,9 @@ This document defines the approved compatibility contract for InnoNetwork 6.
 UTC with its matching GitHub Release.
 [6.1.0 is published](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.0)
 as of 2026-10-07 UTC; its additions retain the classifications below.
+The 7.0.0 contents are approved for release; readiness is not publication. The
+ledger below already describes them, and "7.0 compatibility reset" lists what
+changes from 6.x.
 The Stable ledger inherited from 5.x remains protected unless the 6.0
 migration guide explicitly removes or relocates a package boundary.
 
@@ -233,12 +236,12 @@ acquiring a 6.x Stable compatibility promise.
   `start(_:replaySafety:deadline:)` and `startUpload(_:replaySafety:deadline:)`
   entry points on `NetworkClient`, `EncodedRequestClient` and
   `UploadNetworkClient`, and the payload-free `NetworkErrorSummary` with
-  `NetworkRecoveryDisposition`. In the unreleased 7.0 draft these replace the
+  `NetworkRecoveryDisposition`. In 7.0.0 these replace the
   6.x `OperationNetworkClient`, `NetworkClientConfiguration` and
   `NetworkFailure` facade; `NetworkOperation.value()` throws `NetworkError`.
 - `NetworkPolicyRejection` and `NetworkAuthenticationFailure`, the payloads of
-  the 7.0 draft's `NetworkError.policyRejected(_:)` and
-  `NetworkError.authentication(_:)` cases
+  the 7.0.0 cases `NetworkError.policyRejected(_:)` and
+  `NetworkError.authentication(_:)`
 - bounded companion transport contracts: `BoundedNetworkTransfer`,
   `NetworkRetryExecutor`, `NetworkURLPolicy`, and `NetworkURLValidator`
 - `PersistentResponseCache` statistics and telemetry surfaces
@@ -650,6 +653,12 @@ APIs added in 6.1 require a resolved Core version of 6.1.0 or later. A retained
 permits newer versions. Companion packages need their own compatible published
 versions and clean tagged resolution; Core publication does not certify them.
 
+After confirming that the `7.0.0` tag and GitHub Release are published, adopt
+the new major with `.upToNextMajor(from: "7.0.0")` and apply
+[the 7.0 migration guide](docs/Migration-7.0.0.md). Until then, retain the
+tagged 6.x dependency: neither a Ready marker nor a green candidate workflow
+makes an unpublished version resolvable from SwiftPM.
+
 ### Scheduling input boundaries in 6.1.0
 
 Finite long deadlines, quota windows, server cooldowns, retry delays and
@@ -772,7 +781,7 @@ Stable.
   `NetworkOperationEvent`, `NetworkOperationReplaySafety`,
   `NetworkPolicyRejection`, and `NetworkRecoveryDisposition`.
 - These declarations belong to the root InnoNetwork module. The 5.x
-  InnoNetworkNext product has been removed. The unreleased 7.0 draft removes
+  InnoNetworkNext product has been removed. 7.0.0 removes
   the 6.x operation-client facade, its configuration wrapper and its
   value-only failure type; they remain only as unavailable declarations that
   name their replacements. See [the 7.0 migration guide](docs/Migration-7.0.0.md).
@@ -1296,9 +1305,9 @@ requires `@_spi` import.
 - Internal/Operational items can change without deprecation because they are not
   part of the default SwiftPM import contract.
 
-### 7.0 compatibility reset (unreleased draft)
+### 7.0 compatibility reset (approved, not yet published)
 
-The unreleased 7.0 draft is a compatibility reset, as 5.0.0 and 6.0.0 were. It
+7.0.0 is a compatibility reset, as 5.0.0 and 6.0.0 were. It
 removes declarations without a preceding deprecation release, which is an
 exception to the policy above and is recorded here for that reason:
 

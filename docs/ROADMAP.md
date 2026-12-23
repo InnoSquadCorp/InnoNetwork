@@ -1,10 +1,11 @@
 # Roadmap
 
-## 7.0.0 Draft Scope
+## 7.0.0 Scope
 
-7.0.0 is an unreleased draft; 6.1.1 remains the current published release.
-The draft is a compatibility reset with one theme — one client, one
-configuration type, one error type — and adds no product or dependency:
+7.0.0 is approved for release; readiness is not publication. 6.1.1 remains the
+current published release. 7.0.0 is a compatibility reset with one theme — one
+client, one configuration type, one error type — and adds no product or
+dependency:
 
 - operation handles start on the client itself, and the 6.x operation-client
   facade, its configuration wrapper and its value-only failure type are
@@ -23,7 +24,7 @@ Scope and migration: `docs/releases/7.0.0.md`, `docs/Migration-7.0.0.md` and
 `docs/rfcs/error-model-7.0.md`. Cache, coalescing and custom execution
 policies for streaming, a NIO transport, WebSocket `permessage-deflate`, and
 unifying the Download and WebSocket `safeDefaults` / `advanced` baselines the
-way the core configuration was unified are outside this draft.
+way the core configuration was unified are outside 7.0.0.
 
 ## 6.0.0 Release Boundary
 

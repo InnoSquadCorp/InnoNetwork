@@ -10,7 +10,7 @@ InnoNetwork 是面向 Apple 平台的类型安全异步 Swift 网络库。从显
 - **同样支持 Android 与 Web。** Android（OkHttp）和 Web/React 1.0.0 候选版本源码位于 [`Platforms`](Platforms/README.md)。
 - **面向编码代理。** 附带的 [Claude Code 与 Codex 技能](skills/README.md) 向代理说明当前 API。
 
-> **此分支上的 7.0 草案。** 此分支包含尚未发布的 7.0 草案。6.1.1 仍是当前版本，本 README 说明的也是 6.1.1。草案中的破坏性变更请参阅 [7.0 迁移指南](docs/Migration-7.0.0.md)。
+> **7.0.0 已批准，尚未发布。** 7.0.0 的发布内容已获批准，但该版本尚未发布。在 `7.0.0` 标签和 GitHub Release 发布之前，6.1.1 仍是当前版本，本 README 说明的也是 6.1.1。破坏性变更请参阅 [7.0 迁移指南](docs/Migration-7.0.0.md)。
 
 ## 要求与安装
 
