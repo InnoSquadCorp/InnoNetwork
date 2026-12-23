@@ -6,6 +6,10 @@ until the `7.0.0` tag and GitHub Release are published; the installation
 guidance in the [README](../README.md#quick-start) names 6.1.1 until then.
 Apply this guide when you move a 6.x integration to the 7.0 line.
 
+InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork
+6.1.1 exactly. If your app uses either package, wait for a release of that
+package for 7.0 before you move.
+
 7.0 removes declarations without a deprecation release, as 5.0 and 6.0 did.
 Each removed name is still declared as `unavailable`, so the compiler names the
 replacement instead of reporting an unknown identifier.
