@@ -3,10 +3,12 @@
 Move a 6.x integration to one client, one configuration type, and one error
 type.
 
-7.0.0 is not published yet; 6.1.1 remains the current release, and the
-installation guidance still names it. Apply this article when you move a 6.x
-integration to the 7.0 line. The repository file `docs/Migration-7.0.0.md` is
-the complete guide; this article covers the changes to the core module.
+The 7.0 release contents are approved, but readiness is not publication. Keep
+production applications on 6.1.1 until the `7.0.0` tag and GitHub Release are
+published; the installation guidance names 6.1.1 until then. Apply this article
+when you move a 6.x integration to the 7.0 line. The repository file
+`docs/Migration-7.0.0.md` is the complete guide; this article covers the changes
+to the core module.
 
 ## Overview
 

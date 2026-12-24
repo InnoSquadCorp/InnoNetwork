@@ -6,9 +6,10 @@ This directory contains practical examples demonstrating how to use InnoNetwork 
 
 InnoNetwork is a Swift package for type-safe network communication using async/await and Swift Concurrency. These examples cover common use cases from basic requests to complex workflows.
 
-> **Release status:** 6.1.1 is the current published release. The example
-> sources in this repository track the repository's working tree and are built
-> against it, so they are not guaranteed to compile against a published tag.
+> **Release status:** Until the `7.0.0` tag and GitHub Release are published,
+> 6.1.1 is the current published release. The example sources in this
+> repository track the repository's working tree and are built against it, so
+> they are not guaranteed to compile against a published tag.
 > To copy an example into a project that depends on 6.1.1, take the example
 > from the `6.1.1` tag.
 

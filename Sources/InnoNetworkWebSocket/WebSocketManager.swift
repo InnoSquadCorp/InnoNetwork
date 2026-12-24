@@ -367,13 +367,23 @@ public actor WebSocketManager {
 
     /// Closes the connection with `closeCode`.
     ///
-    /// An open socket sends a close frame and waits for the peer's reply for
-    /// at most the configured close-handshake timeout; a peer that never
-    /// replies ends the task with ``WebSocketCloseDisposition/handshakeTimeout(_:)``.
+    /// An open socket sends a close frame, and the task ends with
+    /// ``WebSocketCloseDisposition/manual(_:)`` when the manager processes the
+    /// system's report of the close. The system can report it as soon as it
+    /// has sent the frame, so that end does not show that the peer received
+    /// the frame or replied to it. If the manager has not processed a report
+    /// within the configured close-handshake timeout, the transport is
+    /// cancelled and the task ends with
+    /// ``WebSocketCloseDisposition/handshakeTimeout(_:)``.
     /// A socket whose opening handshake has not finished, or that is waiting
     /// for a reconnect attempt, has no close handshake to wait for: the
     /// transport is cancelled and the task ends at once with
     /// ``WebSocketCloseDisposition/manual(_:)``.
+    ///
+    /// For an open socket this method can return while the task is still
+    /// ``WebSocketState/disconnecting``. To learn when the task has ended,
+    /// observe ``WebSocketTask/state`` or the
+    /// ``WebSocketEvent/disconnected(_:)`` event.
     public func disconnect(_ task: WebSocketTask, closeCode: WebSocketCloseCode = .normalClosure) async {
         guard beginShutdownTrackedOperation() else { return }
         defer { finishShutdownTrackedOperation() }

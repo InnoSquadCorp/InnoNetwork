@@ -7,6 +7,10 @@ Versioning.
 
 ## [Unreleased]
 
+These entries cover the Android and Web 1.0.0 release candidates under
+`Platforms/`. They follow their own version lines and are not part of the
+Swift 7.0.0 release.
+
 ### Added
 
 - Freeze the native package-root contract without moving SwiftPM sources;
@@ -31,7 +35,40 @@ Versioning.
   keeping the root Swift 6.1.1 package and its optional products aligned with
   current `main` rather than presenting Android/Web as full API mirrors.
 
-- Start operation handles on the client itself for the unreleased 7.0 line:
+### Fixed
+
+- Decode Android typed responses on an injectable dispatcher, defaulting to
+  `Dispatchers.Default`, rather than blocking the caller's main thread.
+- Complete clean-runner Maven metadata verification from Maven Central without
+  weakening strict dependency verification.
+- Qualify Chromium's native no-store stream diagnostic only with independent
+  controls and fully validated bodies; keep real truncation and unmatched
+  failures blocking. Disable backup in the isolated Android test application.
+
+- Settle Android callback read/close exceptions on the suspended caller, close
+  buffered responses before delivery, and stop cancelled work before call creation
+  or late-response buffering.
+- Generate collision-safe Kotlin endpoints for default/keyword packages, preserve
+  trailing slashes, diagnose inaccessible properties, and accept native body subtypes.
+- Bound Fetch's decoded bytes, preserve bodyless HTTP semantics across browser
+  engines, and return size failures without waiting indefinitely for cleanup.
+- Preserve Web async decoder cancellation and reject late results; support Node-only
+  declarations without DOM and ship complete source maps and embedded licenses.
+- Verify minified Android consumers and React StrictMode/replacement behavior;
+  check wrapper integrity before execution and freeze source identity in local
+  Maven/npm release bundles.
+- Reject literal and expanded-placeholder dot segments in generated Android
+  endpoint paths so OkHttp URL normalization cannot move a generated request
+  above its configured base path.
+
+## [7.0.0] - 2026-12-24
+
+Approved release contents; the date is intended until publication. Confirm the
+matching tag and GitHub Release before adopting this version.
+
+### Added
+
+- Start operation handles on the client itself:
   `start(_:replaySafety:deadline:)` on every `NetworkClient` and
   `EncodedRequestClient`, `startUpload(_:replaySafety:deadline:)` on every
   `UploadNetworkClient`, and `NetworkOperation.failureSummary()` for the
@@ -60,8 +97,8 @@ Versioning.
 
 ### Changed
 
-The entries in this section and in Removed are breaking and belong to the
-unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
+The entries in this section and in Removed are breaking. See
+`docs/Migration-7.0.0.md`.
 
 - `NetworkOperation.value()` throws `NetworkError` instead of a second error
   type, and `NetworkOperationEvent.failed` carries a `NetworkErrorSummary`.
@@ -190,29 +227,6 @@ unreleased 7.0 line. See `docs/Migration-7.0.0.md`.
 
 ### Fixed
 
-- Decode Android typed responses on an injectable dispatcher, defaulting to
-  `Dispatchers.Default`, rather than blocking the caller's main thread.
-- Complete clean-runner Maven metadata verification from Maven Central without
-  weakening strict dependency verification.
-- Qualify Chromium's native no-store stream diagnostic only with independent
-  controls and fully validated bodies; keep real truncation and unmatched
-  failures blocking. Disable backup in the isolated Android test application.
-
-- Settle Android callback read/close exceptions on the suspended caller, close
-  buffered responses before delivery, and stop cancelled work before call creation
-  or late-response buffering.
-- Generate collision-safe Kotlin endpoints for default/keyword packages, preserve
-  trailing slashes, diagnose inaccessible properties, and accept native body subtypes.
-- Bound Fetch's decoded bytes, preserve bodyless HTTP semantics across browser
-  engines, and return size failures without waiting indefinitely for cleanup.
-- Preserve Web async decoder cancellation and reject late results; support Node-only
-  declarations without DOM and ship complete source maps and embedded licenses.
-- Verify minified Android consumers and React StrictMode/replacement behavior;
-  check wrapper integrity before execution and freeze source identity in local
-  Maven/npm release bundles.
-- Reject literal and expanded-placeholder dot segments in generated Android
-  endpoint paths so OkHttp URL normalization cannot move a generated request
-  above its configured base path.
 - Keep independent PR Ready refreshes eligible after a sibling coordinator
   matrix failure, while still requiring each PR's successful receipt; prefilter
   unrelated receipt candidates before authoritative detail revalidation.
