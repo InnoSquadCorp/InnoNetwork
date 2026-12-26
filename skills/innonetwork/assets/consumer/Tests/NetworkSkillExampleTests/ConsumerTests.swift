@@ -91,7 +91,15 @@ struct ConsumerTests {
             count.withLock { $0 += 1 }
             return Data([1])
         }, auth: .required)
-        await #expect(throws: NetworkError.self) { try await client.request(request) }
+        do {
+            _ = try await client.request(request)
+            Issue.record("Expected missing authentication policy")
+        } catch {
+            guard case .configuration(reason: .invalidRequest) = error else {
+                Issue.record("Unexpected category: \(error)")
+                return
+            }
+        }
         #expect(count.withLock { $0 } == 0)
         #expect(session.capturedRequestsInOrder.isEmpty)
         await client.shutdown()
@@ -152,7 +160,16 @@ struct ConsumerTests {
                 decoded.withLock { $0 = true }
                 return data
             })
-        await #expect(throws: NetworkError.self) { try await client.request(request) }
+        do {
+            _ = try await client.request(request)
+            Issue.record("Expected response limit rejection")
+        } catch {
+            guard case .policyRejected(.responseBodyLimitExceeded(let applied, _)) = error else {
+                Issue.record("Unexpected category: \(error)")
+                return
+            }
+            #expect(applied == min(limit, 4))
+        }
         #expect(!decoded.withLock { $0 })
         #expect(session.capturedRequestsInOrder.count == 1)
         await client.shutdown()
@@ -179,12 +196,33 @@ struct ConsumerTests {
         let expected = User(id: 7, name: "Ada")
         try session.setMockJSON(expected)
         let client = client(session)
-        let operations = OperationNetworkClient(client: client)
-        let user = try await operations.startUser(id: 7).value()
+        let user = try await client.startUser(id: 7).value()
         #expect(user == expected)
         session.setMockResponse(statusCode: 200, data: Data([9]))
-        let receipt = try await operations.start(UploadBytes(payload: Data([1]))).value()
+        let receipt = try await client.start(UploadBytes(payload: Data([1]))).value()
         #expect(receipt.bytes == Data([9]))
+        await client.shutdown()
+    }
+
+    @Test func operationFailureIsNetworkErrorWithContextualSummary() async {
+        let session = MockURLSession()
+        session.setMockResponse(statusCode: 503)
+        let client = client(session)
+        let read = client.start(GetUser(id: 7))
+        do {
+            _ = try await read.value()
+            Issue.record("Expected a server failure")
+        } catch {
+            guard case .statusCode = error else { Issue.record("Unexpected error: \(error)"); return }
+            #expect(error.summary.category == .statusCode)
+            #expect(error.summary.statusCode == 503)
+            // Without the request, a summary never recommends a replay.
+            #expect(error.summary.recovery == .doNotRetry)
+        }
+        #expect(await read.failureSummary()?.recovery == .retry)
+        let write = client.start(CreateUser(body: .init(name: "Grace")))
+        await #expect(throws: NetworkError.self) { try await write.value() }
+        #expect(await write.failureSummary()?.recovery == .doNotRetry)
         await client.shutdown()
     }
 
@@ -196,13 +234,13 @@ struct ConsumerTests {
             count.withLock { $0 += 1 }
             return Data([1])
         })
-        let operation = OperationNetworkClient(client: client).start(request, deadline: .init(after: .zero))
+        let operation = client.start(request, deadline: .init(after: .zero))
         do {
             _ = try await operation.value()
             Issue.record("Expected expired deadline")
         } catch {
-            #expect(error.kind == .timeout)
-            #expect(error.deadlineStage == .requestPreparation)
+            #expect(error.summary.category == .timeout)
+            #expect(error.summary.deadlineStage == .requestPreparation)
         }
         #expect(count.withLock { $0 } == 0)
         #expect(session.capturedRequestsInOrder.isEmpty)

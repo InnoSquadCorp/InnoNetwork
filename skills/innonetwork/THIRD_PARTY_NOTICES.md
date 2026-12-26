@@ -1,6 +1,6 @@
 # License and source notice
 
-This skill and its consumer examples are maintained with InnoNetwork and distributed under the repository MIT license, reproduced below for standalone copies. Guidance is based on InnoNetwork 6.1.0, revision `79ff9f535a0a15ad8b52ce49cb5a4b1ea1dfec16`. SwiftPM downloads dependencies; the bundle does not vendor their implementations. Each dependency retains its own license.
+This skill and its consumer examples are maintained with InnoNetwork and distributed under the repository MIT license, reproduced below for standalone copies. Guidance is based on InnoNetwork 7.0.0, revision `3b7418fdde13320318568f55f39c7c09133722ff`. SwiftPM downloads dependencies; the bundle does not vendor their implementations. Each dependency retains its own license.
 
 ```text
 MIT License

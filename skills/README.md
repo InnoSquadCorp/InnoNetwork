@@ -1,13 +1,19 @@
 # InnoNetwork agent skill
 
 The canonical skill lives in [`innonetwork/`](innonetwork/SKILL.md), alongside
-its library. It supports stable **6.1.x** (`>=6.1.0, <6.2.0`), with the published
-**6.1.0** release as its validated baseline at
-`79ff9f535a0a15ad8b52ce49cb5a4b1ea1dfec16`. It covers Core JSON APIs,
+its library. It supports stable **7.0.x** (`>=7.0.0, <7.1.0`), with the published
+**7.0.0** release as its validated baseline at
+`3b7418fdde13320318568f55f39c7c09133722ff`. It covers Core JSON APIs,
 buffered encoded requests, operation ownership, auth, retry, and resource limits.
-Other 6.1.x patches, including 6.1.1 once published, use the consumer's resolved
-version with patch-specific source checks and consumer tests. The bundled exact
-6.1.0 pin is retained for reproducibility; it is not an application downgrade rule.
+Other 7.0.x patches use the consumer's resolved version with patch-specific
+source checks and consumer tests. The bundled exact 7.0.0 pin is retained for
+reproducibility; it is not an application downgrade rule.
+
+A project that stays on 6.1.x, for example because it uses InnoNetwork-Stream
+6.1.1 or InnoNetwork-Protobuf 6.1.1, needs the earlier skill for 6.1.x. Copy the
+directory from the
+[`6.1.1` tag](https://github.com/InnoSquadCorp/InnoNetwork/tree/6.1.1/skills/innonetwork)
+instead.
 
 ## Install a standalone skill
 
@@ -24,7 +30,7 @@ and MIT notice together.
 Start a new session after installation. The description also allows implicit
 selection for relevant InnoNetwork tasks, subject to host settings. Example:
 
-> Use InnoNetwork 6.1.0 to implement a named user endpoint and test its request
+> Use InnoNetwork 7.0.0 to implement a named user endpoint and test its request
 > with the public mock transport. Check this project's resolved dependency first.
 
 Adding the Swift package does **not** install the AI skill. The
