@@ -220,6 +220,10 @@ any dependency update. The examples in this repository are built against the
 repository's working tree, not against that tag; see the release status note
 at the top of this page.
 
+InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork 6.1.1
+exactly. An app that uses either package keeps `.exact("6.1.1")` until that package
+publishes a release for 7.0.
+
 ### Running the Examples
 
 1. Clone the InnoNetwork repository

@@ -5,6 +5,11 @@ This guide describes the InnoNetwork 7.0 compatibility reset,
 on 2026-12-26 UTC. Apply it when you move a 6.x integration to the 7.0 line; the
 [README](../README.md#quick-start) shows how to install the release.
 
+The guide starts from 6.1. From 6.0, apply the
+[6.1 encoded-request migration](Migration-EncodedRequests.md) first: 6.1 added
+`invalidPayload`, which an exhaustive `switch` over
+`NetworkConfigurationFailureReason` must handle.
+
 InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork
 6.1.1 exactly. If your app uses either package, wait for a release of that
 package for 7.0 before you move.

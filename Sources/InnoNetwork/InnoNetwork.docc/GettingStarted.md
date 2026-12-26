@@ -9,7 +9,10 @@ attribute, and one `client.request(...)` call. Configuration packs and optional
 products are not prerequisites.
 
 > Important: This page targets published 7.0.0. Use the 7.0.0 tag or a reviewed
-> 7.0 patch range and verify the resolved dependency graph.
+> 7.0 patch range and verify the resolved dependency graph. InnoNetwork-Stream
+> 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork 6.1.1 exactly, so an
+> app that uses either package stays on 6.1.1 until that package publishes a
+> release for 7.0.
 
 ## Create a client
 

@@ -8,6 +8,11 @@ a 6.x integration to the 7.0 line. The repository file
 `docs/Migration-7.0.0.md` is the complete guide; this article covers the changes
 to the core module.
 
+The article starts from 6.1. From 6.0, apply the repository file
+`docs/Migration-EncodedRequests.md` first: 6.1 added
+``NetworkConfigurationFailureReason/invalidPayload(_:)``, which an exhaustive
+`switch` over that type must handle.
+
 InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork
 6.1.1 exactly. If your app uses either package, wait for a release of that
 package for 7.0 before you move.

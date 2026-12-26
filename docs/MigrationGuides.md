@@ -5,11 +5,13 @@ onto InnoNetwork without rewriting every endpoint at once.
 
 ## Current 7.0.0 baseline
 
-Install published 7.0.0. From 6.x, follow [the 7.0 migration guide](Migration-7.0.0.md).
-From 5.x, apply [the 6.0 compatibility migration](Migration-6.0.0.md) and
-[the 6.1 encoded-request migration](Migration-EncodedRequests.md) first. From older
-versions, apply each major migration in order and compile your application after
-each step.
+Install published 7.0.0. From 6.1, follow [the 7.0 migration guide](Migration-7.0.0.md).
+From 6.0, apply [the 6.1 encoded-request migration](Migration-EncodedRequests.md)
+first: 6.1 added `invalidPayload`, which an exhaustive `switch` over
+`NetworkConfigurationFailureReason` must handle. From 5.x, start with
+[the 6.0 compatibility migration](Migration-6.0.0.md), then apply the 6.1 and 7.0
+guides. From older versions, apply each major migration in order and compile your
+application after each step.
 
 HLS belongs to InnoNetwork-Stream; Protobuf belongs to InnoNetwork-Protobuf. Their
 6.1.1 releases pin Core 6.1.1 exactly, so an application that uses either package
