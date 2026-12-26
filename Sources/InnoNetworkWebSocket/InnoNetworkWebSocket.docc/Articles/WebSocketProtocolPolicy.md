@@ -75,9 +75,12 @@ recognize:
 Closing with a precise code lets reconnect logic on both sides
 distinguish "transient transport hiccup, reconnect" from "application
 protocol mismatch, do not reconnect". The code is best effort and
-``WebSocketManager/disconnect(_:closeCode:)`` sends no reason text, so send
-anything the server must know as an application message first. See
-<doc:CloseCodes> for the full disposition mapping the manager uses to gate
+``WebSocketManager/disconnect(_:closeCode:)`` sends no reason text. Send
+anything the server must know as an application message, and disconnect only
+after the server has answered it. A `send` that returned does not show that
+the server received the message, and with
+``WebSocketSendOverflowPolicy/dropNewest`` it may not have been sent at all.
+See <doc:CloseCodes> for the full disposition mapping the manager uses to gate
 reconnect.
 
 ## Compression (deflate) on URLSession

@@ -37,11 +37,11 @@ own version lines and are not part of a Swift release.
 
 ### Fixed
 
-- Send the WebSocket close frame ahead of the connection's end when
-  `disconnect(_:closeCode:)` or `disconnectAll(closeCode:)` runs below
-  user-initiated priority. Foundation closes the connection without waiting for
-  the frame, and the close could overtake it, so the server saw an abnormal
-  closure (`1006`) instead of the close code. The frame remains best effort.
+- Request the WebSocket close at user-initiated priority when
+  `disconnect(_:closeCode:)` or `disconnectAll(closeCode:)` runs below it.
+  Foundation closes the connection without waiting for the close frame, and
+  the close could overtake the frame, so the server saw an abnormal closure
+  (`1006`) instead of the close code. The frame remains best effort.
 
 - Decode Android typed responses on an injectable dispatcher, defaulting to
   `Dispatchers.Default`, rather than blocking the caller's main thread.
