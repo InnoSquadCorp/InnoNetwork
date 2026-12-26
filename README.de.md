@@ -10,7 +10,7 @@ InnoNetwork ist eine typsichere asynchrone Swift-Netzwerkbibliothek für Apple-P
 - **Auch Android und Web.** Release-Candidate-Quellen 1.0.0 für Android (OkHttp) und Web/React liegen unter [`Platforms`](Platforms/README.md).
 - **Bereit für Coding-Agents.** Ein mitgelieferter [Skill für Claude Code und Codex](skills/README.md) vermittelt Agents die aktuelle API.
 
-> **Release-Status von 7.0.0.** Der Inhalt von 7.0.0 ist freigegeben; eine Freigabe ist noch keine Veröffentlichung. Bis der Tag `7.0.0` und das GitHub Release veröffentlicht sind, bleibt 6.1.1 die aktuelle Version. Dieses README beschreibt 6.1.1, auch am Tag `7.0.0`, und einige seiner Beispiele lassen sich mit 7.0.0 nicht kompilieren. Wenn du 7.0.0 nach der Veröffentlichung verwendest, setze die Version im Installationsbeispiel auf `7.0.0` und folge dem [Migrationsleitfaden für 7.0](docs/Migration-7.0.0.md).
+> **Neu in 7.0.0.** Ein Client, ein Konfigurationstyp, ein Fehlertyp. Für den Umstieg von 6.x folge dem [Migrationsleitfaden für 7.0](docs/Migration-7.0.0.md). InnoNetwork-Stream 6.1.1 und InnoNetwork-Protobuf 6.1.1 verlangen genau InnoNetwork 6.1.1. Nutzt deine App eines dieser Pakete, bleib bei 6.1.1, bis das Paket eine Version für 7.0 veröffentlicht.
 
 ## Voraussetzungen und Installation
 
@@ -20,14 +20,14 @@ Erforderlich sind Swift **6.2+** und Swift-6-Sprachmodus. Mindestversionen: iOS 
 // Package.swift — dependencies
 .package(
     url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-    .upToNextMinor(from: "6.1.1")
+    .upToNextMinor(from: "7.0.0")
 )
 
 // Package.swift — target dependencies
 .product(name: "InnoNetwork", package: "InnoNetwork")
 ```
 
-Für reproduzierbare Auflösung verwende `.exact("6.1.1")`. Der Patchbereich übernimmt keine Änderungen vorläufig stabiler APIs aus einem neuen Minor automatisch. Prüfe `Package.resolved`. Ohne Makros ergänzt du `traits: []` an der Paketabhängigkeit und implementierst das Protokoll manuell. Alle Abhängigkeitspfade müssen `Macros` deaktivieren; SwiftPM kann Manifest-Abhängigkeiten wie SwiftSyntax trotzdem auflösen oder herunterladen.
+Für reproduzierbare Auflösung verwende `.exact("7.0.0")`. Der Patchbereich übernimmt keine Änderungen vorläufig stabiler APIs aus einem neuen Minor automatisch. Prüfe `Package.resolved`. Ohne Makros ergänzt du `traits: []` an der Paketabhängigkeit und implementierst das Protokoll manuell. Alle Abhängigkeitspfade müssen `Macros` deaktivieren; SwiftPM kann Manifest-Abhängigkeiten wie SwiftSyntax trotzdem auflösen oder herunterladen.
 
 ## Erste Anfrage
 
@@ -57,9 +57,9 @@ print(user.name)
 
 ## Version und Umfang
 
-Dieses README beschreibt die stabile Version **6.1.1**, veröffentlicht am 2026-10-07 UTC. Dieser Patch korrigiert Dokumentation und Werkzeuge, ohne Laufzeit oder öffentliche API von 6.1.0 zu ändern. Der Tag verweist auf `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`. Alle sieben aktuellen Sprachfassungen behandeln Installation, Beispiele und Verträge; das [englische README](README.md) enthält die ausführliche Referenz.
+Dieses README beschreibt die stabile Version **7.0.0**, veröffentlicht am 2026-12-26 UTC. Sie ist ein Major-Release mit inkompatiblen Änderungen: ein Client, ein Konfigurationstyp und ein Fehlertyp, ohne neue Produkte oder Abhängigkeiten. Der Tag verweist auf `3b7418fdde13320318568f55f39c7c09133722ff`. Alle sieben aktuellen Sprachfassungen behandeln Installation, Beispiele und Verträge; das [englische README](README.md) enthält die ausführliche Referenz.
 
-[6.1.1 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) · [Release notes](docs/releases/6.1.1.md)
+[7.0.0 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0) · [Release notes](docs/releases/7.0.0.md)
 
 ## Produkte auswählen
 
@@ -81,7 +81,7 @@ Dieses README beschreibt die stabile Version **6.1.1**, veröffentlicht am 2026-
 
 - `InnoNetworkTestSupport` — Hilfen für Consumer-Tests; nicht in Produktion einbinden
 
-`InnoNetworkMacroSupport` gehört nur auf den Compiler-Host. HLS liegt in [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream), Protobuf in [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf). Beide 6.1.1-Releases binden Core exakt an 6.1.1. Stream-Module heißen weiterhin `InnoNetworkHLS`, `InnoNetworkHLSLive`, `InnoNetworkHLSAVFoundation` und `InnoNetworkHLSAudio`; ein Modul `InnoNetworkStream` existiert nicht. Audio ist durch Swift-6.4-Compilerbedingungen und OS-27-Verfügbarkeit begrenzt. Das bevorzugte Protobuf-Produkt heißt `InnoNetwork-Protobuf`, der Import `InnoNetworkProtobuf`.
+`InnoNetworkMacroSupport` gehört nur auf den Compiler-Host. HLS liegt in [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream), Protobuf in [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf). Beide 6.1.1-Releases binden Core exakt an 6.1.1; eine App, die eines davon nutzt, muss bis zu einer Version für 7.0 auch Core bei 6.1.1 belassen. Stream-Module heißen weiterhin `InnoNetworkHLS`, `InnoNetworkHLSLive`, `InnoNetworkHLSAVFoundation` und `InnoNetworkHLSAudio`; ein Modul `InnoNetworkStream` existiert nicht. Audio ist durch Swift-6.4-Compilerbedingungen und OS-27-Verfügbarkeit begrenzt. Das bevorzugte Protobuf-Produkt heißt `InnoNetwork-Protobuf`, der Import `InnoNetworkProtobuf`.
 
 ## Konfiguration, Authentifizierung und Sicherheit
 
@@ -89,7 +89,7 @@ Dieses README beschreibt die stabile Version **6.1.1**, veröffentlicht am 2026-
 
 ## Fehler und Wiederholungen
 
-`request` und `upload` werfen `NetworkError`. Unterscheide Abbruch, HTTP-Status, Dekodierung, Konfiguration und Vertrauensprüfung. Das Fehlerbeispiel läuft separat mit einem noch offenen Client. GET/HEAD/OPTIONS/TRACE sind standardmäßig für Retry zugelassen; Änderungen dürfen nur mit serverseitiger Idempotenz wiederholt werden. 401 kann koordinierte Token-Erneuerung erlauben; 403 erlaubt weder automatisches Refresh noch Replay.
+`request` und `upload` werfen `NetworkError`. Unterscheide Abbruch, HTTP-Status, Dekodierung, Konfiguration, Vertrauensprüfung, Authentifizierung (`.authentication`) und Ablehnung durch eine Client-Richtlinie (`.policyRejected`). Das Fehlerbeispiel läuft separat mit einem noch offenen Client. GET/HEAD/OPTIONS/TRACE sind standardmäßig für Retry zugelassen; Änderungen dürfen nur mit serverseitiger Idempotenz wiederholt werden. 401 kann koordinierte Token-Erneuerung erlauben; 403 erlaubt weder automatisches Refresh noch Replay.
 
 ```swift
 do {
@@ -109,16 +109,15 @@ do {
 
 ## Besitz und Beenden von Operationen
 
-Das Operationsbeispiel wird getrennt vom Anfragebeispiel ausgeführt. `value()` wirft `NetworkFailure`, eine Klassifikation ohne gespeicherte Antwort-Payload. Wird die auf `value()` wartende Task abgebrochen, wird dies an die Operation weitergegeben. Behalte das Handle für expliziten Abbruch. `cancel()` zeigt die API für nicht mehr benötigte Arbeit; nach Abschluss macht sie das Ergebnis nicht rückgängig. Ereignisse speichern einen begrenzten Start-/Endzyklus; das Ergebnis kommt aus `value()`. Das Verwerfen eines Event-Iterators ist keine allgemeine Abbruch-API.
+Das Operationsbeispiel wird getrennt vom Anfragebeispiel ausgeführt. `client.start(_:)` gibt sofort ein Handle zurück, und `value()` wirft denselben `NetworkError` wie `request`. `error.summary` ist ein `NetworkErrorSummary`, eine Klassifikation ohne gespeicherte Antwort-Payload. Wird die auf `value()` wartende Task abgebrochen, wird dies an die Operation weitergegeben. Behalte das Handle für expliziten Abbruch. `cancel()` zeigt die API für nicht mehr benötigte Arbeit; nach Abschluss macht sie das Ergebnis nicht rückgängig. Ereignisse speichern einen begrenzten Start-/Endzyklus; das Ergebnis kommt aus `value()`. Das Verwerfen eines Event-Iterators ist keine allgemeine Abbruch-API.
 
 ```swift
-let operations = OperationNetworkClient(client: client)
-let operation = operations.start(GetUser(id: 42))
+let operation = client.start(GetUser(id: 42))
 do {
     let user = try await operation.value()
     print(user.name)
 } catch {
-    print(error) // NetworkFailure
+    print(error.summary) // NetworkErrorSummary
 }
 // Owner: call operation.cancel() when in-flight work is no longer needed.
 await client.shutdown()
@@ -128,11 +127,11 @@ await client.shutdown()
 
 ## Migration
 
-Von 5.x aus zuerst [6.0-Migration](docs/Migration-6.0.0.md), danach [Encoded Requests in 6.1](docs/Migration-EncodedRequests.md). Entferne `InnoNetworkNext` und importiere `InnoNetwork`. Ändere den SwiftPM-Paketbesitzer der HLS-Produkte zu `InnoNetwork-Stream`, behalte die HLS-Imports. Das JSON-Makro bleibt unverändert; Binärcodecs verwenden das öffentliche `EncodedRequest`. Von 6.1.0 zu 6.1.1 ist keine Quellmigration nötig. Ältere Major-Anleitungen dokumentieren historische Verträge.
+Von 6.x aus folge dem [Migrationsleitfaden für 7.0](docs/Migration-7.0.0.md): `client.start(_:)` ersetzt `OperationNetworkClient`, `NetworkErrorSummary` ersetzt `NetworkFailure`, und der Compiler nennt für jeden entfernten Namen den Ersatz. Von 5.x aus zuerst [6.0-Migration](docs/Migration-6.0.0.md), danach [Encoded Requests in 6.1](docs/Migration-EncodedRequests.md). Entferne `InnoNetworkNext` und importiere `InnoNetwork`. Ändere den SwiftPM-Paketbesitzer der HLS-Produkte zu `InnoNetwork-Stream`, behalte die HLS-Imports. Das JSON-Makro bleibt unverändert; Binärcodecs verwenden das öffentliche `EncodedRequest`. Ältere Major-Anleitungen dokumentieren historische Verträge.
 
 ## Validierung und Dokumentation
 
-Die Beispiele werden mit dem Quellcode und statisch abgeglichen. Das behauptet weder Swift-Kompilierung noch DocC-Rendering, Gerätetests oder muttersprachliche Prüfung. Führe die folgenden Prüfungen in einer unterstützten Apple-Umgebung aus; reale Dienste, Wiederherstellung, Authentifizierung und Abbruch brauchen eigene Anwendungstests. Der Skill-Testnachweis für exakt 6.1.0 belegt nicht jeden späteren Patch.
+Die Beispiele werden mit dem Quellcode und statisch abgeglichen. Das behauptet weder Swift-Kompilierung noch DocC-Rendering, Gerätetests oder muttersprachliche Prüfung. Führe die folgenden Prüfungen in einer unterstützten Apple-Umgebung aus; reale Dienste, Wiederherstellung, Authentifizierung und Abbruch brauchen eigene Anwendungstests. Der Skill-Testnachweis für exakt 7.0.0 belegt nicht jeden späteren Patch.
 
 ```bash
 swift test

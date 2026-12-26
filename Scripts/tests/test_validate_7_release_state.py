@@ -64,8 +64,8 @@ class SevenReleaseStateTests(unittest.TestCase):
         else:
             changelog += "- Breaking changes for the %s.\n" % phrases["changelog"]
         self.write(MODULE.DOCUMENTS["changelog"], changelog + "\n## [6.1.1] - 2019-12-01\n", root)
-        self.write(MODULE.DOCUMENTS["api"], "# API Stability (6.x)\n\n%s\n\n%s\n"
-                   % (MODULE.API_HEADINGS[state], phrases.get("api", "")), root)
+        self.write(MODULE.DOCUMENTS["api"], "%s\n\n%s\n\n%s\n"
+                   % (MODULE.API_TITLES[state], MODULE.API_HEADINGS[state], phrases.get("api", "")), root)
         self.write(MODULE.DOCUMENTS["symbols"], "\n".join(MODULE.INVENTORY_LINES) + "\n\n"
                    + phrases.get("symbols", "") + "\n", root)
         for key in ("readme", "security", "migration", "docc", "guides", "roadmap", "encoded"):
@@ -318,6 +318,16 @@ class SevenReleaseStateTests(unittest.TestCase):
                     self.assertEqual(MODULE.validate(self.root), state)
                 else:
                     self.rejected("the Ready 7.0.0 changelog entry must follow Unreleased")
+
+    def test_api_title_follows_the_state(self):
+        api = MODULE.DOCUMENTS["api"]
+        for state in MODULE.STATES:
+            title = MODULE.API_TITLES[state]
+            for other in sorted(set(MODULE.API_TITLES.values()) - {title}) + ["# API Stability"]:
+                with self.subTest(state=state, title=other):
+                    self.fixture(state)
+                    self.replace(api, title + "\n", other + "\n")
+                    self.rejected("API_STABILITY.md requires the title '%s'" % title)
 
     def test_api_heading_follows_the_state(self):
         api = MODULE.DOCUMENTS["api"]

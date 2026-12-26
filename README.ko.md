@@ -10,7 +10,7 @@ InnoNetwork는 Apple 플랫폼의 타입 안전한 비동기 네트워킹 라이
 - **Android와 Web도 지원.** Android(OkHttp)와 Web/React 1.0.0 릴리스 후보 소스가 [`Platforms`](Platforms/README.md)에 있습니다.
 - **코딩 에이전트 지원.** 함께 제공하는 [Claude Code·Codex 스킬](skills/README.md)이 에이전트에게 현재 API를 알려 줍니다.
 
-> **7.0.0 출시 준비 상태.** 7.0.0의 릴리스 내용은 승인됐습니다. 승인은 출시를 뜻하지 않습니다. `7.0.0` 태그와 GitHub Release가 공개될 때까지 현재 릴리스는 6.1.1입니다. 이 README는 `7.0.0` 태그에서도 6.1.1을 설명하며, 예제 일부는 7.0.0에서 컴파일되지 않습니다. 출시된 7.0.0을 쓰려면 설치 예제의 버전을 `7.0.0`으로 바꾸고 [7.0 마이그레이션 가이드](docs/Migration-7.0.0.md)를 따르세요.
+> **7.0.0의 변화.** 클라이언트, 설정 타입, 오류 타입이 각각 하나로 합쳐졌습니다. 6.x에서 옮긴다면 [7.0 마이그레이션 가이드](docs/Migration-7.0.0.md)를 따르세요. InnoNetwork-Stream 6.1.1과 InnoNetwork-Protobuf 6.1.1은 InnoNetwork 6.1.1만 허용합니다. 둘 중 하나라도 쓰는 앱은 그 패키지의 7.0용 버전이 나올 때까지 6.1.1을 유지하세요.
 
 ## 요구 사항과 설치
 
@@ -20,14 +20,14 @@ Swift **6.2+**, Swift 6 언어 모드가 필요합니다. 지원 하한은 iOS *
 // Package.swift — dependencies
 .package(
     url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-    .upToNextMinor(from: "6.1.1")
+    .upToNextMinor(from: "7.0.0")
 )
 
 // Package.swift — target dependencies
 .product(name: "InnoNetwork", package: "InnoNetwork")
 ```
 
-재현성이 필요하면 `.exact("6.1.1")`을 사용하세요. 패치 범위는 Provisionally Stable API의 새 minor 변경을 자동 채택하지 않도록 합니다. `Package.resolved`의 실제 버전을 확인하세요. 기본 `Macros` trait를 끄려면 패키지 의존성에 `traits: []`을 추가하고 프로토콜을 직접 구현합니다. 모든 의존 경로에서 trait가 꺼져야 합니다. SwiftPM은 SwiftSyntax 등 manifest 의존성을 여전히 해석하거나 가져올 수 있습니다.
+재현성이 필요하면 `.exact("7.0.0")`을 사용하세요. 패치 범위는 Provisionally Stable API의 새 minor 변경을 자동 채택하지 않도록 합니다. `Package.resolved`의 실제 버전을 확인하세요. 기본 `Macros` trait를 끄려면 패키지 의존성에 `traits: []`을 추가하고 프로토콜을 직접 구현합니다. 모든 의존 경로에서 trait가 꺼져야 합니다. SwiftPM은 SwiftSyntax 등 manifest 의존성을 여전히 해석하거나 가져올 수 있습니다.
 
 ## 첫 번째 요청
 
@@ -57,9 +57,9 @@ print(user.name)
 
 ## 현재 버전과 범위
 
-이 README가 설명하는 안정 버전은 **6.1.1**이며 2026-10-07 UTC에 공개되었습니다. 이 패치는 6.1.0 대비 런타임·공개 API 변경 없이 문서와 도구를 수정합니다. 태그 revision은 `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`입니다. 일곱 언어의 현재 안내는 같은 설치·예제·계약 범위를 다루며, 상세 영문 설명은 [README](README.md)에 있습니다.
+이 README가 설명하는 안정 버전은 **7.0.0**이며 2026-12-26 UTC에 공개되었습니다. 이전 버전과 호환되지 않는 변경이 있는 major 버전으로, 클라이언트·설정·오류 타입을 하나씩으로 정리했습니다. 제품이나 의존성은 추가하지 않았습니다. 태그 revision은 `3b7418fdde13320318568f55f39c7c09133722ff`입니다. 일곱 언어의 현재 안내는 같은 설치·예제·계약 범위를 다루며, 상세 영문 설명은 [README](README.md)에 있습니다.
 
-[6.1.1 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) · [Release notes](docs/releases/6.1.1.md)
+[7.0.0 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0) · [Release notes](docs/releases/7.0.0.md)
 
 ## 제품 선택
 
@@ -81,7 +81,7 @@ print(user.name)
 
 - `InnoNetworkTestSupport` — 소비자 테스트 전용 helper; 프로덕션 target에 연결하지 않음
 
-`InnoNetworkMacroSupport`는 컴파일러 호스트 전용입니다. HLS는 별도 [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream), Protobuf는 별도 [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf)에 있습니다. 둘의 6.1.1은 Core 6.1.1을 정확히 고정합니다. Stream의 모듈은 `InnoNetworkHLS`, `InnoNetworkHLSLive`, `InnoNetworkHLSAVFoundation`, `InnoNetworkHLSAudio`이며 `InnoNetworkStream` 모듈은 없습니다. Audio는 Swift 6.4 및 OS 27 가용성 조건이 있습니다. Protobuf의 선호 product는 `InnoNetwork-Protobuf`, import 모듈은 `InnoNetworkProtobuf`입니다.
+`InnoNetworkMacroSupport`는 컴파일러 호스트 전용입니다. HLS는 별도 [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream), Protobuf는 별도 [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf)에 있습니다. 둘의 6.1.1은 Core 6.1.1을 정확히 고정하므로, 둘 중 하나라도 쓰는 앱은 7.0용 버전이 나올 때까지 Core도 6.1.1을 써야 합니다. Stream의 모듈은 `InnoNetworkHLS`, `InnoNetworkHLSLive`, `InnoNetworkHLSAVFoundation`, `InnoNetworkHLSAudio`이며 `InnoNetworkStream` 모듈은 없습니다. Audio는 Swift 6.4 및 OS 27 가용성 조건이 있습니다. Protobuf의 선호 product는 `InnoNetwork-Protobuf`, import 모듈은 `InnoNetworkProtobuf`입니다.
 
 ## 설정·인증·보안
 
@@ -89,7 +89,7 @@ print(user.name)
 
 ## 오류와 재시도
 
-`request`와 `upload`는 `NetworkError`를 던집니다. 취소, 상태 코드, 디코딩, 설정, 신뢰 평가 실패를 구분하세요. 아래 오류 예제는 종료하지 않은 client에서 독립적으로 실행합니다. GET/HEAD/OPTIONS/TRACE가 기본 재시도 대상이고, 변경 요청 재실행에는 서버의 멱등성 보장이 필요합니다. 401은 조정된 refresh를 허용할 수 있지만 403은 자동 refresh·replay 신호가 아닙니다.
+`request`와 `upload`는 `NetworkError`를 던집니다. 취소, 상태 코드, 디코딩, 설정, 신뢰 평가, 인증 실패(`.authentication`)와 클라이언트 정책에 의한 거절(`.policyRejected`)을 구분하세요. 아래 오류 예제는 종료하지 않은 client에서 독립적으로 실행합니다. GET/HEAD/OPTIONS/TRACE가 기본 재시도 대상이고, 변경 요청 재실행에는 서버의 멱등성 보장이 필요합니다. 401은 조정된 refresh를 허용할 수 있지만 403은 자동 refresh·replay 신호가 아닙니다.
 
 ```swift
 do {
@@ -109,16 +109,15 @@ do {
 
 ## 작업 소유권과 종료
 
-작업 예제는 기존 request 예제와 별도로 실행합니다. `value()`는 payload를 보존하지 않는 `NetworkFailure`를 던집니다. `value()`를 기다리는 task를 취소하면 operation에도 취소가 전달됩니다. 명시적 취소가 필요하면 handle을 보관하세요. 예제의 `cancel()`은 소유자가 더 이상 작업을 원하지 않을 때 호출할 API이며, 완료 후 호출은 이미 받은 결과를 되돌리지 않습니다. 이벤트는 bounded 시작·종료 상태이고 결과는 `value()`로 받습니다. 이벤트 iterator를 버리는 것만으로 모든 작업이 취소된다고 가정하지 마세요.
+작업 예제는 기존 request 예제와 별도로 실행합니다. `client.start(_:)`는 handle을 바로 돌려주고, `value()`는 `request`와 같은 `NetworkError`를 던집니다. `error.summary`는 응답 payload를 보존하지 않는 분류값 `NetworkErrorSummary`입니다. `value()`를 기다리는 task를 취소하면 operation에도 취소가 전달됩니다. 명시적 취소가 필요하면 handle을 보관하세요. 예제의 `cancel()`은 소유자가 더 이상 작업을 원하지 않을 때 호출할 API이며, 완료 후 호출은 이미 받은 결과를 되돌리지 않습니다. 이벤트는 bounded 시작·종료 상태이고 결과는 `value()`로 받습니다. 이벤트 iterator를 버리는 것만으로 모든 작업이 취소된다고 가정하지 마세요.
 
 ```swift
-let operations = OperationNetworkClient(client: client)
-let operation = operations.start(GetUser(id: 42))
+let operation = client.start(GetUser(id: 42))
 do {
     let user = try await operation.value()
     print(user.name)
 } catch {
-    print(error) // NetworkFailure
+    print(error.summary) // NetworkErrorSummary
 }
 // Owner: call operation.cancel() when in-flight work is no longer needed.
 await client.shutdown()
@@ -128,11 +127,11 @@ await client.shutdown()
 
 ## 마이그레이션
 
-5.x에서는 [6.0 마이그레이션](docs/Migration-6.0.0.md), 이어서 [6.1 encoded request](docs/Migration-EncodedRequests.md)를 적용하세요. `InnoNetworkNext`를 제거하고 `InnoNetwork`를 import합니다. HLS target의 package 소유자를 `InnoNetwork-Stream`으로 바꾸되 기존 HLS import 이름은 유지합니다. JSON macro는 바뀌지 않으며 binary codec에는 공개 `EncodedRequest` 경계를 사용합니다. 6.1.0에서 6.1.1로는 새 소스 마이그레이션이 없습니다. 이전 major별 안내는 역사적 계약을 설명합니다.
+6.x에서는 [7.0 마이그레이션 가이드](docs/Migration-7.0.0.md)를 적용하세요. `OperationNetworkClient`는 `client.start(_:)`로, `NetworkFailure`는 `NetworkErrorSummary`로 바뀌었고, 제거된 이름마다 컴파일러가 대체 이름을 알려 줍니다. 5.x에서는 먼저 [6.0 마이그레이션](docs/Migration-6.0.0.md), 이어서 [6.1 encoded request](docs/Migration-EncodedRequests.md)를 적용하세요. `InnoNetworkNext`를 제거하고 `InnoNetwork`를 import합니다. HLS target의 package 소유자를 `InnoNetwork-Stream`으로 바꾸되 기존 HLS import 이름은 유지합니다. JSON macro는 바뀌지 않으며 binary codec에는 공개 `EncodedRequest` 경계를 사용합니다. 이전 major별 안내는 역사적 계약을 설명합니다.
 
 ## 검증과 문서
 
-이 번역의 예제는 소스 대조와 정적 검사를 대상으로 합니다. Swift 빌드·DocC 렌더링·실제 장치 또는 원어민 감수를 수행했다는 뜻은 아닙니다. 지원되는 Apple 환경에서 아래 검사를 실행하고, 앱의 실제 서비스·백그라운드 복원·인증·취소 동작을 별도로 확인하세요. 스킬의 기존 exact 6.1.0 테스트 기록은 모든 후속 패치의 검증 증거가 아닙니다.
+이 번역의 예제는 소스 대조와 정적 검사를 대상으로 합니다. Swift 빌드·DocC 렌더링·실제 장치 또는 원어민 감수를 수행했다는 뜻은 아닙니다. 지원되는 Apple 환경에서 아래 검사를 실행하고, 앱의 실제 서비스·백그라운드 복원·인증·취소 동작을 별도로 확인하세요. 스킬의 exact 7.0.0 테스트 기록은 후속 패치까지 검증했다는 증거가 아닙니다.
 
 ```bash
 swift test

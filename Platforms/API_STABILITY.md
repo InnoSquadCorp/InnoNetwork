@@ -1,7 +1,7 @@
 # Android and Web 1.0 API stability
 
 Android and Web begin independent SemVer lines at `1.0.0`; they do not inherit
-the root Swift package's 6.x version. The checked-in versions are release
+the root Swift package's 7.x version. The checked-in versions are release
 candidates until registry publication and remote release evidence exist.
 
 The following behavior is intended to be Stable for their 1.x lines:

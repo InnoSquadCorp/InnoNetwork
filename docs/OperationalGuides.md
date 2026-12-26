@@ -4,9 +4,9 @@
 
 Use `@_spi(GeneratedClientSupport)` only when adapting a generated client or SDK
 wrapper that cannot be represented with `APIDefinition`, `MultipartAPIDefinition`,
-`StreamingAPIDefinition`, or the public 6.1 `EncodedRequest` /
+`StreamingAPIDefinition`, or the public `EncodedRequest` /
 `EncodedAPIDefinition` boundary. App feature code should stay on public endpoint
-protocols in the 6.1.1 stability contract. SPI has no SemVer guarantee; pin an
+protocols in the 7.0.0 stability contract. SPI has no SemVer guarantee; pin an
 exact released tag when adopting it.
 
 ## Cookie Isolation

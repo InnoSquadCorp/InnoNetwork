@@ -8,8 +8,8 @@ The ordinary path has only three concepts: one endpoint struct, one macro
 attribute, and one `client.request(...)` call. Configuration packs and optional
 products are not prerequisites.
 
-> Important: This page targets published 6.1.1. Use the 6.1.1 tag or a reviewed
-> 6.1 patch range and verify the resolved dependency graph.
+> Important: This page targets published 7.0.0. Use the 7.0.0 tag or a reviewed
+> 7.0 patch range and verify the resolved dependency graph.
 
 ## Create a client
 
@@ -110,10 +110,9 @@ Stay on ``NetworkClient/request(_:)`` for normal typed requests and
 protocols only at a boundary that actually performs both operations.
 
 Low-level generated-client hooks are `@_spi(GeneratedClientSupport)`, outside
-the 6.1.1 public contract, and may change or break in a minor release. Use them
-only when a wrapper owns
-an exact source pin and migration budget. The root macro does not bridge or
-expose this SPI.
+the 7.0.0 public contract, and may change or break in a minor release. Use them
+only when a wrapper owns an exact source pin and migration budget. The root
+macro does not bridge or expose this SPI.
 
 ## When to use advanced configuration
 

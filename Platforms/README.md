@@ -5,7 +5,7 @@ each runtime's native transport and package manager.
 
 | Platform | Distribution | Native boundary | Status |
 | --- | --- | --- | --- |
-| Apple | SwiftPM package at the repository root | `URLSession` / `URLRequest` | 6.1.1 stable; root source follows `main` |
+| Apple | SwiftPM package at the repository root | `URLSession` / `URLRequest` | 7.0.0 stable; root source follows `main` |
 | Android | [`Platforms/Android`](Android) | OkHttp `Request`, `Response`, and `Call.Factory` | 1.0.0 release candidate |
 | Web / React | [`Platforms/Web`](Web) | Fetch `Request`, `Response`, and `AbortSignal` | 1.0.0 release candidate |
 

@@ -13,7 +13,7 @@ The root SwiftPM package ships against the current Apple platforms only:
 The package targets these versions intentionally so the codebase can rely on
 modern Swift Concurrency semantics, strict Sendable checking, and the latest
 URLSession surface without compatibility shims. There is no Linux toolchain
-support and no Linux support in the 6.x contract.
+support and no Linux support in the 7.x contract.
 
 ## Repository platform packages
 

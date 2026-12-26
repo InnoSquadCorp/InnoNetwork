@@ -1,18 +1,17 @@
-# API Stability (6.x)
+# API Stability (7.x)
 
-Current stable patch: [6.1.1](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1).
-It changes no runtime API or ledger classification from 6.1.0.
+Current stable release: [7.0.0](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0),
+published on 2026-12-26 UTC.
 
-This document defines the approved compatibility contract for InnoNetwork 6.
-`6.0.0` is the approved compatibility baseline and was published on 2026-09-29
-UTC with its matching GitHub Release.
+This document defines the approved compatibility contract for InnoNetwork 7.
+The ledger below describes 7.0.0, and "7.0 compatibility reset" lists what
+changed from 6.x.
+`6.0.0` is the approved compatibility baseline of the 6.x line and was published
+on 2026-09-29 UTC with its matching GitHub Release.
 [6.1.0 is published](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.0)
 as of 2026-10-07 UTC; its additions retain the classifications below.
-The 7.0.0 contents are approved for release; readiness is not publication. The
-ledger below already describes them, and "7.0 compatibility reset" lists what
-changes from 6.x.
-The Stable ledger inherited from 5.x remains protected unless the 6.0
-migration guide explicitly removes or relocates a package boundary.
+The Stable ledger inherited from 5.x and 6.x remains protected unless the 6.0 or
+7.0 migration guide explicitly removes or relocates a package boundary.
 
 The 5.0.0 baseline removes the deprecated 4.x
 `NetworkConfiguration.with(...)` modifier family, replace the type-level
@@ -94,9 +93,10 @@ inventory rows plus the typed client/operation overloads are additive in 6.1.
 The package now exports nine runtime products plus `InnoNetworkMacroSupport`,
 a compiler-host-only product. Its twelve public declarations are separately
 checked in `Scripts/symbols/macro-support.tsv`; they are not Stable runtime API.
-They are Provisionally Stable within the 6.1 minor and SwiftSyntax 604.0.x.
-Companion macro packages should pin that minor; future support API changes require
-an explicit minor migration. Applications must not link this product directly.
+They are Provisionally Stable within one Core minor, now 7.0, and SwiftSyntax
+604.0.x. Companion macro packages should pin that minor; future support API
+changes require an explicit minor migration. Applications must not link this
+product directly.
 
 
 - `APIDefinition`
@@ -163,8 +163,9 @@ an explicit minor migration. Applications must not link this product directly.
 > **5.0.0 is the compatibility reset for the 5.x line.**
 > From this release onward, the Stable ledger will only grow during 5.x;
 > entries will not move back into Provisionally Stable, and breaking changes
-> wait for a future major. InnoNetwork 6 is that next major; declarations not
-> named as removed in the 6.0 migration guide retain their compatibility tier.
+> wait for a future major. InnoNetwork 6 and 7 are such majors; declarations not
+> named as removed in the 6.0 or 7.0 migration guide retain their compatibility
+> tier.
 
 ## Stable Examples
 
@@ -202,16 +203,16 @@ macro contract.
 
 ## Provisionally Stable
 
-Symbols in this section form the approved 6.0 public surface and may evolve in
-6.x by gaining new cases, parameters, or shape, with each change shipping
-release notes and a migration path. Declarations inherited from the 5.x line
-retain their documented source-compatibility boundary unless the 6.0 migration
-guide explicitly removes or relocates them. See "Version Pinning Guidance"
-below.
+Symbols in this section form the approved 7.0 public surface and may evolve in
+7.x by gaining new cases, parameters, or shape, with each change shipping
+release notes and a migration path. Declarations inherited from the 5.x and 6.x
+lines retain their documented source-compatibility boundary unless the 6.0 or
+7.0 migration guide explicitly removes or relocates them. See "Version Pinning
+Guidance" below.
 For budget enforcement, every non-SPI public declaration that is not matched
 by the explicit Stable ledger is classified as Provisionally Stable. This
 conservative default prevents an undocumented declaration from accidentally
-acquiring a 6.x Stable compatibility promise.
+acquiring a 7.x Stable compatibility promise.
 
 - benchmark runner CLI flags and JSON summary presentation details
 - troubleshooting guidance and examples in README/DocC
@@ -276,7 +277,7 @@ acquiring a 6.x Stable compatibility promise.
 - `MultipartUploadStrategy.threshold(bytes:)`
 - `PersistentResponseCacheStatistics.hitCount` / `missCount` / `evictionCount`
 - `DownloadTask.generation` / `attempt` observation accessors
-- `NetworkErrorCode` SSOT enum (4.0.0 baseline) — owns every `NetworkError.errorCode` raw value; new cases may be added in 6.x minors when `NetworkError` itself adds a case
+- `NetworkErrorCode` SSOT enum (4.0.0 baseline) — owns every `NetworkError.errorCode` raw value; new cases may be added in 7.x minors when `NetworkError` itself adds a case
 - `NetworkError.reachability(_:_:_:)` and `ReachabilityReason` (4.0.0 baseline)
 - `MultipartUploadStrategy.inMemory(maxBytes:)` (4.0.0 baseline) — the explicit cap and encoder accumulator guard are part of the contract
 - `DownloadTransferPack.init(...taskInactivityTimeout:...)` and `DownloadTask.lastProgressAt` (4.0.0 behavior carried into the 5.0 pack contract)
@@ -288,11 +289,11 @@ acquiring a 6.x Stable compatibility promise.
 - `ResponseCache.invalidateTargetURI(_:)` and RFC 9111 unsafe-method target URI invalidation (4.0.0 baseline)
 - `TransportPack.init(...streamingLineByteLimit:...)` (4.0.0 behavior carried into the 5.0 pack contract)
 
-## 6.x Evolution Boundaries
+## 7.x Evolution Boundaries
 
-Per-symbol compatibility boundaries for the approved 6.x line follow.
+Per-symbol compatibility boundaries for the approved 7.x line follow.
 Stable entries describe commitments that stay source-compatible throughout
-6.x; Provisionally Stable entries describe their explicitly allowed evolution.
+7.x; Provisionally Stable entries describe their explicitly allowed evolution.
 
 Promotion from Provisionally Stable to Stable requires all of the following:
 
@@ -304,19 +305,19 @@ Promotion from Provisionally Stable to Stable requires all of the following:
 - Stable examples or generated-client recipes are updated when the promoted
   surface is a recommended entry point.
 - The symbol is moved into the Stable ledger above; once promoted, it cannot
-  move back to Provisionally Stable within the 6.x line.
+  move back to Provisionally Stable within the 7.x line.
 
 | Surface | Promotion target | Required evidence |
 | --- | --- | --- |
 | `EndpointBuilder` runtime-composed path | Stable since 4.0.0 | Runtime-composed request examples, stable example smoke, and migration cookbook shapes stay green. |
-| `InnoNetworkAuthAWS` | 6.x minor after adopter validation | AWS SigV4 vector tests, product README/DocC scope, and explicit "reference signer, not AWS SDK replacement" wording. |
-| `PersistentResponseCache` statistics and telemetry | 6.x minor | Reentrancy invariant docs plus persistent cache key-rotation/statistics tests. |
-| `ResponseCachePolicy.rfc9111Compliant(wrapping:)` | 6.x minor | The subset is documented as RFC 9111-aware, with directive tests for the supported rules. |
-| `CachedResponse.rfc9111InitialAge` persistence contract | Later 6.x minor | Built-in persistence and external-consumer round trips preserve freshness decisions without package access. |
+| `InnoNetworkAuthAWS` | 7.x minor after adopter validation | AWS SigV4 vector tests, product README/DocC scope, and explicit "reference signer, not AWS SDK replacement" wording. |
+| `PersistentResponseCache` statistics and telemetry | 7.x minor | Reentrancy invariant docs plus persistent cache key-rotation/statistics tests. |
+| `ResponseCachePolicy.rfc9111Compliant(wrapping:)` | 7.x minor | The subset is documented as RFC 9111-aware, with directive tests for the supported rules. |
+| `CachedResponse.rfc9111InitialAge` persistence contract | Later 7.x minor | Built-in persistence and external-consumer round trips preserve freshness decisions without package access. |
 | Root `@APIDefinition` macro | Stable in 6.0.0 | InnoSample and Mulbyul adoption, expansion and diagnostic fixtures, the independent macro smoke, and the `traits: []` build prove the explicit-struct and opt-out contracts. |
-| 6.0 admission, advanced quota, and structured decisions | Later 6.x minor | Bounded/cancellation and dispatch-time tests are present; server-contract validation and production quota evidence remain. |
-| 6.0 streaming timeout and control-frame APIs | Later 6.x minor | Virtual-time budgets and SSE wire fixtures are present; consumer reconnect validation remains. |
-| 6.0 span export and resumable-upload APIs | Later 6.x minor | Backpressure, physical-attempt, interruption, and immutable-byte tests are present; crash/restart backend fixtures and real adapter adoption remain. |
+| 6.0 admission, advanced quota, and structured decisions | Later 7.x minor | Bounded/cancellation and dispatch-time tests are present; server-contract validation and production quota evidence remain. |
+| 6.0 streaming timeout and control-frame APIs | Later 7.x minor | Virtual-time budgets and SSE wire fixtures are present; consumer reconnect validation remains. |
+| 6.0 span export and resumable-upload APIs | Later 7.x minor | Backpressure, physical-attempt, interruption, and immutable-byte tests are present; crash/restart backend fixtures and real adapter adoption remain. |
 
 The 6.0 rows cover `RequestAdmissionPolicy`,
 `AdvancedRateLimitPolicy`, `NetworkDecision`, `StreamingTimeoutPolicy`,
@@ -358,13 +359,13 @@ EOF or metadata-only frames cannot bypass the total deadline. Explicit
 first-response and total deadline expirations remain terminal even when the
 general handshake retry policy would retry an ordinary transport timeout.
 
-- `default` aliases — may add new defaults; never removed within 6.x.
+- `default` aliases — may add new defaults; never removed within 7.x.
 - Benchmark runner CLI flags and JSON keys — may evolve to reflect new
   metrics; baseline contents are operational policy.
 - README/DocC examples — track the stable APIs they illustrate; their
   exact wording is not part of the compatibility contract.
 - `InnoNetworkTestSupport` — additional helpers may be added; existing
-  symbols stay source-compatible within 6.x. VCR-style cassette helpers are
+  symbols stay source-compatible within 7.x. VCR-style cassette helpers are
   intended for test targets and may gain new matching/redaction knobs.
   In 6.0, VCR request identity always removes URL user-info and fragments.
   Legacy cassette URLs normalize in memory; original files and response
@@ -382,7 +383,7 @@ general handshake retry policy would retry an ordinary transport timeout.
 - `HTTPMethod` — the 5.0 value type accepts any valid, case-sensitive
   RFC 9110 method token through its failable `init(rawValue:)`; the standard
   GET, HEAD, POST, PUT, PATCH, DELETE, CONNECT, OPTIONS, and TRACE constants
-  will remain available throughout 6.x. URLSession-backed execution fails
+  will remain available throughout 7.x. URLSession-backed execution fails
   before transport if Foundation cannot preserve a token's exact spelling;
   retry, redirect, cache, coalescing, and diagnostics never normalize method
   case on the caller's behalf. `UploadManager.retry(_:with:fromFile:)` also
@@ -425,7 +426,7 @@ general handshake retry policy would retry an ordinary transport timeout.
   payloads, consumers must handle new cases with an unknown/default branch. The standalone
   `NetworkError.invalidBaseURL` and
   `NetworkError.invalidRequestConfiguration` cases are not part of the
-  6.x surface; adopters switch on this reason payload directly.
+  7.x surface; adopters switch on this reason payload directly.
 - `ReachabilityCheckExecutionPolicy` — `RequestExecutionPolicy` that
   consults a `NetworkMonitoring` source and short-circuits requests
   when the path is `.unsatisfied`. `.requiresConnection` waits up to
@@ -463,14 +464,14 @@ general handshake retry policy would retry an ordinary transport timeout.
 - `RateLimitExecutionPolicy` — experimental cancellation-aware fixed-window
   admission around each transport attempt. Copies share one limiter; retry
   attempts consume capacity independently. Its scheduling algorithm may be
-  refined in a future 6.x minor with release notes and deterministic fairness
+  refined in a future 7.x minor with release notes and deterministic fairness
   and cancellation evidence.
 - `ResiliencePack`, `AuthPack`, `ObservabilityPack`, `CachePack`,
   `TransportPack` — configuration packs accepted as named arguments by
   `NetworkConfiguration.advanced(baseURL:resilience:auth:observability:cache:transport:)`.
   Each pack groups a thematic axis of options; the underlying builder
   is now `package`-only. The pack APIs stay source-compatible throughout
-  6.x; future minors may add fields to existing packs without
+  7.x; future minors may add fields to existing packs without
   breaking call sites because every field defaults to `nil`.
 - Download and WebSocket configuration packs — immutable thematic values
   accepted by each optional product's `advanced(...)` factory. Their
@@ -545,7 +546,7 @@ general handshake retry policy would retry an ordinary transport timeout.
   cannot convert caller, tag, or operation cancellation into success.
 - `StreamingBufferingPolicy` — bounded buffering cases may gain additional
   policy knobs, but `stream(_:)` stays lossless and backpressured by default
-  for 6.x. Explicit bounded buffers remain incompatible with
+  for 7.x. Explicit bounded buffers remain incompatible with
   `StreamingResumePolicy.lastEventID` and `.cursor`; explicit `.unbounded` remains the
   producer-nonsuspending, lossless opt-out.
 - `StreamingResumePolicy` — resume accepts at most 4,096 printable ASCII
@@ -595,7 +596,7 @@ general handshake retry policy would retry an ordinary transport timeout.
   explicit nil limits remain the opt-out.
 - `NetworkConfiguration.init(...)` — the direct 32-parameter public
   construction surface was removed before the 4.0.0 baseline and is not part
-  of the 6.x Stable API. Use presets and the named configuration packs
+  of the 7.x Stable API. Use presets and the named configuration packs
   passed to `NetworkConfiguration.advanced(...)` instead.
 - Core, Download, and WebSocket configuration runtime fields are package-owned.
   Configuration values are immutable commands, not readable state mirrors;
@@ -631,33 +632,30 @@ general handshake retry policy would retry an ordinary transport timeout.
 
 ## Version Pinning Guidance
 
-The `6.0.0` tag and GitHub Release are published. Stable-only applications can
+The `7.0.0` tag and GitHub Release are published. Stable-only applications can
 adopt the new major with:
 
 ```swift
-.package(url: "https://github.com/InnoSquadCorp/InnoNetwork", .upToNextMajor(from: "6.0.0"))
+.package(url: "https://github.com/InnoSquadCorp/InnoNetwork", .upToNextMajor(from: "7.0.0"))
 ```
 
-Applications using Provisionally Stable 6.1 API should prefer a minor-bound
-range starting at the published 6.1.0 release:
+Applications using Provisionally Stable API should prefer a minor-bound range:
 
 ```swift
-.package(url: "https://github.com/InnoSquadCorp/InnoNetwork", .upToNextMinor(from: "6.1.0"))
+.package(url: "https://github.com/InnoSquadCorp/InnoNetwork", .upToNextMinor(from: "7.0.0"))
 ```
 
 Pin the exact published version when a reproducible release build must not accept
-any dependency update.
+any dependency update. Apply [the 7.0 migration guide](docs/Migration-7.0.0.md)
+when you move from 6.x.
 
-APIs added in 6.1 require a resolved Core version of 6.1.0 or later. A retained
-6.0.0 lockfile does not expose these additions even when the major-bound range
-permits newer versions. Companion packages need their own compatible published
-versions and clean tagged resolution; Core publication does not certify them.
-
-After confirming that the `7.0.0` tag and GitHub Release are published, adopt
-the new major with `.upToNextMajor(from: "7.0.0")` and apply
-[the 7.0 migration guide](docs/Migration-7.0.0.md). Until then, retain the
-tagged 6.x dependency: neither a Ready marker nor a green candidate workflow
-makes an unpublished version resolvable from SwiftPM.
+An API added in a later minor requires that resolved Core version. A retained
+lockfile does not expose such additions even when the range permits newer
+versions. Companion packages need their own compatible published versions and
+clean tagged resolution; Core publication does not certify them.
+InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork 6.1.1
+exactly, so an application that uses either package keeps `exact: "6.1.1"` until
+that package publishes a release for 7.0.
 
 ### Scheduling input boundaries in 6.1.0
 
@@ -1112,7 +1110,7 @@ manifest dependencies and may resolve or fetch `swift-syntax`. Traits are
 unified per package across a resolved graph, so another dependency enabling
 the default `Macros` trait re-enables it for the shared package instance.
 
-For the 6.x line, existing accepted declarations must keep compiling with the
+For the 7.x line, existing accepted declarations must keep compiling with the
 same generated method, percent-encoded path, authentication, conformance, and
 payload-witness meaning. New macro arguments may be added only with defaults,
 and the default-enabled trait plus the explicit `traits: []` opt-out remain
@@ -1211,16 +1209,16 @@ requires `@_spi` import.
 - package-scoped `APISingleRequestExecutable` and
   `MultipartSingleRequestExecutable` adapters used only by the built-in client
 - package-scoped `StateReducer` / `StateReduction` lifecycle vocabulary used
-  by shipping modules; it is not part of the consumer-facing 6.x API
+  by shipping modules; it is not part of the consumer-facing 7.x API
 - benchmark baseline contents and update cadence
 - lower-level execution hooks that are present in source but not part of the
   proposed 5.0 stable public contract
 
 ## Notes
 
-- Stable items follow semantic versioning for the tagged 5.x line and the
-  approved 6.x line; the 6.0 migration guide records every major-only removal
-  or relocation.
+- Stable items follow semantic versioning for the tagged 5.x, 6.x and 7.x
+  lines; the 6.0 and 7.0 migration guides record every major-only removal or
+  relocation.
 - `default` aliases are convenience entry points and should be treated as `safeDefaults` aliases.
 - Configuration packs are public and supported; their operational tuning
   defaults are not guaranteed to stay numerically identical across releases.
@@ -1289,7 +1287,7 @@ requires `@_spi` import.
   `NetworkError` should add `@unknown default` to keep their code
   forward-compatible across minor bumps.
 - `NetworkError.errorDescription` localization keys are intended to be a
-  Provisionally Stable behaviour contract in 6.x. The package ships the
+  Provisionally Stable behaviour contract in 7.x. The package ships the
   English catalogue;
   applications own end-user localization. Existing key meanings are not
   repurposed without a changelog entry.
@@ -1305,7 +1303,7 @@ requires `@_spi` import.
 - Internal/Operational items can change without deprecation because they are not
   part of the default SwiftPM import contract.
 
-### 7.0 compatibility reset (approved, not yet published)
+### 7.0 compatibility reset
 
 7.0.0 is a compatibility reset, as 5.0.0 and 6.0.0 were. It
 removes declarations without a preceding deprecation release, which is an

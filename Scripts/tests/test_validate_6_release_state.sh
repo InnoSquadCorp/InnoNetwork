@@ -124,7 +124,9 @@ grep -Fq "missing" "$scratch/rejection.log"
 cp "$scratch/superseded-record.md" "$scratch/docs/releases/6.1.0.md"
 # The actual historical layout predates the encoded-request inventory. Do not
 # create a synthetic old-layout/new-inventory tree and call it historical.
-sed '/<!-- encoded-request-/d' "$repo_root/API_STABILITY.md" > "$scratch/API_STABILITY.md"
+# The live ledger carries the 7.x title once 7.0.0 is published.
+sed -e '1s/.*/# API Stability (6.x)/' -e '/<!-- encoded-request-/d' \
+  "$repo_root/API_STABILITY.md" > "$scratch/API_STABILITY.md"
 # The historical layout predates both the 7.0 and the 6.1 inventories.
 write_inventory 1702 307 1362
 # Historical fixture must also retain the pre-rename companion owner/version.
@@ -139,12 +141,13 @@ git -C "$scratch" commit --quiet -m legacy-layout
 bash "$scratch/Scripts/validate_6_release_state.sh" --expect "$current_state" --ref HEAD
 mv "$scratch/superseded-record.md" "$scratch/docs/releases/archive/6.1.0-superseded-roadmap.md"
 cp "$repo_root/docs/releases/6.1.0.md" "$scratch/docs/releases/6.1.0.md"
-for path in API_STABILITY.md docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md; do
+for path in docs/Migration-6.0.0.md Sources/InnoNetwork/InnoNetwork.docc/MigrationTo6.md; do
   cp "$repo_root/$path" "$scratch/$path"
 done
 # The assertions below mutate this committed baseline, never the live tree.
-# It keeps the 7.0 notes in Draft with the approved 7.0 inventory, so the
-# pinned-inventory checks stay meaningful after 7.0.0 is published.
+# It keeps the 7.0 notes in Draft with the approved 7.0 inventory and the 6.x
+# ledger title, so the pinned checks stay meaningful after 7.0.0 is published.
+sed '1s/.*/# API Stability (6.x)/' "$repo_root/API_STABILITY.md" > "$scratch/API_STABILITY.md"
 sed '1s/.*/<!-- release-status: draft -->/' "$repo_root/docs/releases/7.0.0.md" \
   > "$scratch/docs/releases/7.0.0.md"
 write_inventory 1771 370 1368
@@ -202,9 +205,9 @@ assert_scope_change_rejected docs/ROADMAP.md \
   's/## 6.0.0 Included Capabilities/## 6.1.0 Candidate Scope/' 'a split roadmap'
 # validate_7_release_state.py owns the 7.0 lifecycle and its tests run below.
 # The 6.x gate must not pin 7.0 to one state, or approving 7.0 would break it.
-# It pins the 7.0 inventory only until 7.0.0 is published; later releases
-# change the inventory under the symbol-budget gates. Each state starts from
-# the baseline's approved 7.0 inventory.
+# It pins the 7.0 inventory and the 6.x ledger title only until 7.0.0 is
+# published; later releases change the inventory under the symbol-budget gates.
+# Each state starts from the baseline's approved 7.0 inventory.
 for seven_status in draft ready published; do
   committed docs/releases/7.0.0.md | sed "1s/.*/<!-- release-status: $seven_status -->/" \
     > "$scratch/docs/releases/7.0.0.md"
@@ -224,6 +227,19 @@ for seven_status in draft ready published; do
   fi
   committed Scripts/symbols/budgets.tsv > "$scratch/Scripts/symbols/budgets.tsv"
   committed Scripts/symbols/README.md > "$scratch/Scripts/symbols/README.md"
+  committed API_STABILITY.md | sed '1s/.*/# API Stability (7.x)/' > "$scratch/API_STABILITY.md"
+  if bash "$scratch/Scripts/validate_6_release_state.sh" \
+    --expect "$current_state" > "$scratch/rejection.log" 2>&1; then
+    if [[ "$seven_status" != "published" ]]; then
+      echo "7.0 title test: accepted the 7.x ledger title while 7.0 is $seven_status" >&2
+      exit 1
+    fi
+  elif [[ "$seven_status" == "published" ]]; then
+    cat "$scratch/rejection.log" >&2
+    echo "7.0 title test: kept the 6.x ledger title pinned after 7.0.0 was published" >&2
+    exit 1
+  fi
+  committed API_STABILITY.md > "$scratch/API_STABILITY.md"
 done
 committed docs/releases/7.0.0.md > "$scratch/docs/releases/7.0.0.md"
 # Without the 7.0 notes, the tree must carry the published 6.1 inventory again.

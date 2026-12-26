@@ -3,7 +3,7 @@
 Sign the final encoded request with access to the exact data or file bytes that
 the transport will send.
 
-> Important: This page documents the released 6.1.1 request-signing contract.
+> Important: This page documents the released 7.0.0 request-signing contract.
 
 ## Overview
 
@@ -12,7 +12,7 @@ URL, method, or headers. ``RefreshTokenPolicy`` remains the right abstraction
 for session-rotated bearer tokens; a signer covers request-minted JWTs, HMAC,
 AWS Signature Version 4, and similar per-attempt authentication schemes.
 
-The 6.1.1 execution order is fixed:
+The execution order is fixed:
 
 1. Encode the endpoint payload and create a stable snapshot for caller-owned
    files when signing requires one.
@@ -35,8 +35,8 @@ Header values returned by a signer use single-value replacement semantics.
 | Custom canonical string or nonce scheme | Implement ``RequestSigner``. |
 | Chunk-signed streaming protocol | Use a protocol-specific transport; opaque `httpBodyStream` values are intentionally unsupported. |
 
-Despite their legacy `Interceptor` suffixes, the HMAC, JWT, and AWS types in
-5.x conform to ``RequestSigner``.
+Despite their legacy `Interceptor` suffixes, the HMAC, JWT, and AWS types
+conform to ``RequestSigner``.
 
 ## Configure HMAC signing
 

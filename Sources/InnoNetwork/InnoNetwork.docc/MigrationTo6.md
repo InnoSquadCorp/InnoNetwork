@@ -4,14 +4,16 @@ Adopt the operation, failure, and configuration contracts promoted into the
 core module in InnoNetwork 6.
 
 > Important: This article is the 6.0 migration record, and its operation
-> samples compile against 6.x only. The 7.0 line supersedes it and removes
-> `OperationNetworkClient`, `NetworkClientConfiguration`, and `NetworkFailure`,
-> which the samples below use. When you move a 6.x integration to the 7.0
-> line, follow <doc:MigrationTo7>.
+> samples compile against 6.x only. InnoNetwork 7.0.0 is the current release. It
+> removes `OperationNetworkClient`, `NetworkClientConfiguration`, and
+> `NetworkFailure`, which the samples below use. To move a 6.x integration to
+> 7.0, follow <doc:MigrationTo7>.
 
-Core 6.1.1 and InnoNetwork-Stream 6.1.1 are published. Apply the 6.0 source
-changes below, then the 6.1 encoded-request additions when needed. Resolve
-the published tags and test the complete consumer graph before deployment.
+Use this article when you move a 5.x integration: apply the 6.0 source changes
+below, then the 6.1 encoded-request additions when needed. An app that uses
+InnoNetwork-Stream 6.1.1 or InnoNetwork-Protobuf 6.1.1 stays on Core 6.1.1,
+which both packages require exactly. Resolve the published tags and test the
+complete consumer graph before deployment.
 
 ## Overview
 

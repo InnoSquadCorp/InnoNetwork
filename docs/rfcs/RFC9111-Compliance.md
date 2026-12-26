@@ -2,7 +2,7 @@
 
 This RFC pins the exact subset of [RFC 9111: HTTP Caching](https://www.rfc-editor.org/rfc/rfc9111)
 that `InnoNetworkPersistentCache` and the in-memory `ResponseCachePolicy`
-honour in the 6.x contract. The intent is to give operators a single sheet
+honour in the 7.x contract. The intent is to give operators a single sheet
 to reason about cache-driven behavior without re-reading the executor or
 the cache actor.
 
@@ -10,10 +10,10 @@ the cache actor.
 
 The cache module always reads requests and responses through the
 `ResponseCacheKey` / `CachedResponse` value types; this matrix maps RFC
-9111 directives to whether the 6.x line consumes, persists, or ignores
+9111 directives to whether the 7.x line consumes, persists, or ignores
 them.
 
-| RFC 9111 directive / header | Status | Behavior in 6.x |
+| RFC 9111 directive / header | Status | Behavior in 7.x |
 | --- | --- | --- |
 | `Cache-Control: no-store` (request and response) | ✅ Honored | Request `no-store` skips response writes, including 304 refresh and background revalidation, without removing an already stored response. Response `no-store` skips writes and invalidates the existing key. Applied in `RequestExecutor.storeCacheIfNeeded`. The RFC adapter also suppresses reads of restored responses carrying `no-store`. |
 | `Cache-Control: no-cache` | ✅ Honored | Stored but flagged as `requiresRevalidation`; the next read forces conditional revalidation. The RFC adapter also derives this requirement from restored headers, so custom caches cannot accidentally make a `no-cache` entry reusable by omitting the convenience flag. |
@@ -68,16 +68,16 @@ that is a value type has no identity to share, so each configuration holding
 one keeps its own fence; share one class or actor instance among clients
 that must see each other's invalidations. Invalidation follows these rules:
 
-| Trigger | Status | Behavior in 6.x |
+| Trigger | Status | Behavior in 7.x |
 | --- | --- | --- |
 | `POST`, `PUT`, `PATCH`, `DELETE`, or any safety-unknown method with a `2xx` / `3xx` origin response | ✅ Honored | Calls `ResponseCache.invalidateTargetURI(_:)` for the normalized target URI when `responseCachePolicy.allowsCacheWrite` is true. |
 | Unsafe method with `4xx` / `5xx` response or transport failure | ✅ Preserved | Existing cache entries are kept. |
 | `.disabled` / `.networkOnly` cache policy | ✅ Preserved | Cache metadata stays untouched, matching the policy contract. |
-| `Location` / `Content-Location` candidate URI invalidation | ❌ Not consumed | RFC 9111 marks these invalidations as MAY; 6.x limits the implementation to the mandatory target URI rule. |
+| `Location` / `Content-Location` candidate URI invalidation | ❌ Not consumed | RFC 9111 marks these invalidations as MAY; 7.x limits the implementation to the mandatory target URI rule. |
 
 ## Directive-Aware Adapter (`rfc9111Compliant(wrapping:)`)
 
-The 6.x line retains `ResponseCachePolicy.rfc9111Compliant(wrapping:)` as an
+The 7.x line retains `ResponseCachePolicy.rfc9111Compliant(wrapping:)` as an
 opt-in adapter. It wraps any existing policy
 (`cacheFirst(maxAge:)`, `networkFirst`, `staleWhileRevalidate`, …) and
 adds directive-aware behavior on top of the inner policy's freshness
@@ -114,7 +114,7 @@ Notable exclusions:
 - `206 Partial Content` is not stored. Range-aware caching is out of scope.
 - `307 Temporary Redirect` is not stored even though it is technically
   cacheable when paired with `Cache-Control: max-age`. Storing it would
-  silently change observed redirect behaviour, so 6.x refuses
+  silently change observed redirect behaviour, so 7.x refuses
   the cache write.
 
 ## Eviction and Privacy
