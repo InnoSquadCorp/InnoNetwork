@@ -31,9 +31,17 @@ extension WebSocketManager {
         closeCode: WebSocketCloseCode
     ) async {
         guard let urlTask = await runtimeRegistry.urlTask(for: task.id) else { return }
-        // URLSession demands its own close-code enum at the cancel() call,
-        // so convert at the Foundation boundary.
-        urlTask.cancel(with: closeCode.urlSessionCloseCode, reason: nil)
+        // `cancel(with:reason:)` queues the close frame and then closes the
+        // connection without waiting for the frame to be written. The network
+        // stack runs that work by priority, so for a caller below user-initiated
+        // QoS the close can overtake the frame, and the peer sees 1006 instead
+        // of the close code. `perform()` raises only this call, on the calling
+        // thread, and never lowers a higher priority.
+        DispatchWorkItem(qos: .userInitiated) {
+            // URLSession demands its own close-code enum at the cancel() call,
+            // so convert at the Foundation boundary.
+            urlTask.cancel(with: closeCode.urlSessionCloseCode, reason: nil)
+        }.perform()
         let closeHandshakeTimeout = configuration.closeHandshakeTimeout
         let taskID = task.id
         let generation = await task.connectionGeneration

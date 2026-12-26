@@ -77,7 +77,7 @@ public actor WebSocketTask: Identifiable {
     /// Whether automatic reconnect is currently allowed for this task.
     package var autoReconnectEnabled: Bool { lifecycleState.autoReconnectEnabled }
 
-    /// Whether the task is waiting for a peer close acknowledgement after a caller-initiated close.
+    /// Whether the task is waiting for URLSession to report a caller-initiated close.
     package var awaitingCloseHandshake: Bool { lifecycleState.awaitingCloseHandshake }
     package var connectionGeneration: Int { lifecycleState.generation }
     package var currentLifecycleState: WebSocketLifecycleState { lifecycleState }

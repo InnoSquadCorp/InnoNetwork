@@ -49,6 +49,14 @@ await manager.disconnect(task, closeCode: suspended)
 Codes outside the 1000–4999 range are rejected at construction time — `init(rawValue:)`
 returns `nil`.
 
+## Delivery to the server
+
+The code passed to ``WebSocketManager/disconnect(_:closeCode:)`` is best effort.
+`URLSession` closes the connection without waiting for the close frame to be written or
+answered, so a server can see 1006 instead of your code. When the server must learn the
+reason, send it as an application message and wait for the answer before you disconnect,
+or let the server close the connection.
+
 ## Pattern matching
 
 Switch exhaustively to make the policy explicit:
