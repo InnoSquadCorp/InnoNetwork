@@ -17,10 +17,12 @@ cat >"$scratch/guide.md" <<'MD'
 `WebSocketReconnectPack` gains a parameter.
 MD
 
+guide="$scratch/guide.md"
+
 run_ledger_check() {
   INNO_API_NEXT=9.9.9 \
     INNO_API_LEDGER_DIR="$scratch/ledger" \
-    INNO_API_MIGRATION_GUIDE="$scratch/guide.md" \
+    INNO_API_MIGRATION_GUIDE="$guide" \
     bash "$script" --ledger-only
 }
 
@@ -66,6 +68,17 @@ cat >"$scratch/ledger/9.9.9-public.allowlist" <<'TXT'
 NetworkError.policyRejected was added
 TXT
 expect_fail "a malformed entry" "exact 'API breakage: ...' diagnostics"
+
+# A release without consumer-visible breaks has no migration guide yet.
+guide="$scratch/no-such-guide.md"
+printf '# No entries yet.\n\n' >"$scratch/ledger/9.9.9-public.allowlist"
+expect_pass "an empty public ledger without a migration guide"
+
+cat >"$scratch/ledger/9.9.9-public.allowlist" <<'TXT'
+API breakage: struct OperationNetworkClient has been removed
+TXT
+expect_fail "a public entry without a migration guide" "no-such-guide.md"
+guide="$scratch/guide.md"
 
 rm "$scratch/ledger/9.9.9-package.allowlist"
 cat >"$scratch/ledger/9.9.9-public.allowlist" <<'TXT'

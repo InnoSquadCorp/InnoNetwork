@@ -1021,8 +1021,9 @@ cannot reach.
 
 The complete list is recorded in `Scripts/api-breaks/7.0.0-public.allowlist`
 (consumer-visible, each named in this guide) and
-`Scripts/api-breaks/7.0.0-package.allowlist`. `Scripts/check_api_breaking_changes.sh`
-runs the comparison and fails on any breaking change that is not listed there.
+`Scripts/api-breaks/7.0.0-package.allowlist`. The release preflight of 7.0.0 ran
+`Scripts/check_api_breaking_changes.sh`, which fails on any breaking change that
+is not listed there.
 
 ## Validation order
 

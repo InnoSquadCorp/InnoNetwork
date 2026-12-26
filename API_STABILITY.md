@@ -1321,13 +1321,16 @@ exception to the policy above and is recorded here for that reason:
 
 Every change has a before/after call site in
 [the 7.0 migration guide](docs/Migration-7.0.0.md).
-`Scripts/check_api_breaking_changes.sh` compares the package against the
-6.1.1 tag in the release preflight and fails on a breaking change outside the
-ledger in `Scripts/api-breaks/`; the docs-contract job checks that every
-consumer-visible ledger entry is named in the migration guide. The entry points that
-start an operation handle on a client are Provisionally Stable; the request,
-upload and encoded-request requirements of the client protocols keep their
-Stable classification.
+The complete list against 6.1.1 is recorded in
+`Scripts/api-breaks/7.0.0-public.allowlist`. Since the 7.0.0 publication,
+`Scripts/check_api_breaking_changes.sh` compares the package against the 7.0.0
+tag in the release preflight and fails on a breaking change outside the next
+version's ledger in `Scripts/api-breaks/`; the docs-contract job checks that every
+consumer-visible ledger entry is named in that version's migration guide.
+
+The entry points that start an operation handle on a client are Provisionally
+Stable; the request, upload and encoded-request requirements of the client
+protocols keep their Stable classification.
 
 ## 4.0.0 Migration Notes
 
