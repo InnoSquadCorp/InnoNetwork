@@ -47,8 +47,8 @@ struct WebSocketHandshakeDisconnectTests {
         #expect(underlyingError.code == Int(WebSocketCloseCode.goingAway.rawValue))
     }
 
-    @Test("Disconnect of an open socket still waits for the peer's close reply")
-    func disconnectOfOpenSocketWaitsForPeerClose() async throws {
+    @Test("Disconnect of an open socket still waits for URLSession to report the close")
+    func disconnectOfOpenSocketWaitsForCloseReport() async throws {
         let clock = TestClock()
         let harness = StubMessagingHarness(closeHandshakeTimeout: .seconds(3), clock: clock)
         let task = try await harness.connectAndReady()
@@ -65,7 +65,7 @@ struct WebSocketHandshakeDisconnectTests {
         )
         #expect(await harness.waitForTaskState(task, equals: .disconnected))
         guard case .manual(let code)? = await task.closeDisposition else {
-            Issue.record("expected .manual after the peer's close reply")
+            Issue.record("expected .manual after URLSession reported the close")
             return
         }
         #expect(code == .normalClosure)

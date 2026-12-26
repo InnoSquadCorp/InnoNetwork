@@ -210,14 +210,15 @@ public struct WebSocketConfiguration: Sendable {
     /// ``WebSocketSendOverflowPolicy/fail``.
     package let sendQueueOverflowPolicy: WebSocketSendOverflowPolicy
 
-    /// Maximum time the manager waits for the WebSocket close handshake to
-    /// complete after `cancel(with:reason:)` is issued. When the timer fires
-    /// without an upstream `didClose` delegate callback, the manager
-    /// finalizes the disconnect with the requested close code so the task
-    /// does not stay wedged in `.disconnecting`.
+    /// Maximum time the manager waits for URLSession to report the close
+    /// after `cancel(with:reason:)` is issued. When the timer fires before
+    /// the manager has processed the upstream `didClose` delegate callback,
+    /// it finalizes the disconnect with the requested close code so the task
+    /// does not stay wedged in `.disconnecting`. URLSession calls `didClose`
+    /// without waiting for the peer's close frame.
     ///
     /// Default is `.seconds(3)`. Negative values are clamped to `.zero`,
-    /// which effectively short-circuits the handshake wait.
+    /// which effectively short-circuits the wait.
     package let closeHandshakeTimeout: Duration
 
     /// Maximum payload size in bytes that the underlying
@@ -261,8 +262,8 @@ public struct WebSocketConfiguration: Sendable {
         package var eventMetricsReporter: (any EventPipelineMetricsReporting)?
         package var sendQueueLimit: Int
         package var sendQueueOverflowPolicy: WebSocketSendOverflowPolicy
-        /// Maximum time the manager waits for the WebSocket close handshake
-        /// to complete after `cancel(with:reason:)` is issued before
+        /// Maximum time the manager waits for URLSession to report the close
+        /// after `cancel(with:reason:)` is issued before
         /// finalizing the disconnect locally. Negative values are clamped to
         /// `.zero` when the configuration is built. See
         /// ``WebSocketConfiguration/closeHandshakeTimeout`` for full

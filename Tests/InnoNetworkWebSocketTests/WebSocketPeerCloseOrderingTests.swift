@@ -231,8 +231,8 @@ struct WebSocketPeerCloseOrderingTests {
         }
         #expect(await waitForLocalCloseFrame(on: stubTask, closeCode: .goingAway))
 
-        // The peer answers the close frame: Foundation records the completed
-        // close on the task and fails the pending receive().
+        // Foundation closes the connection: it records the close on the task
+        // and fails the pending receive().
         stubTask.recordClose(.goingAway)
         stubTask.scriptReceive(.failure(Self.notConnected))
         await disconnect.value

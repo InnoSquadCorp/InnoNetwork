@@ -30,7 +30,7 @@ stateDiagram-v2
     reconnecting --> failed : maxReconnectAttempts exhausted
     reconnecting --> disconnected : disconnect(_:closeCode:)
 
-    disconnecting --> disconnected : close handshake completes
+    disconnecting --> disconnected : URLSession reports the close, or the close timeout fires
 ```
 
 `isTerminal` is `true` only for `disconnected` and `failed`. Every other state is observable
@@ -65,6 +65,7 @@ a protocol or application failure. A disposition that reconnects ends the task
 | Disposition | Trigger | Next state |
 |-------------|---------|------------|
 | `.manual` | Caller invoked `disconnect(_:closeCode:)` | `disconnected` |
+| `.handshakeTimeout` | Caller invoked `disconnect(_:closeCode:)` and the manager did not process `URLSession`'s report of the close within `closeHandshakeTimeout` | `disconnected` |
 | `.peerNormal` | RFC 6455 `1000` (normal closure) | `disconnected` |
 | `.peerRetryable` | `1001`, `1005`, `1006`, `1011`, `1012`, `1013`, `1014`, `1015` | `reconnecting` |
 | `.peerProtocolFailure` | `1002`, `1003`, `1007`, `1008`, `1009`, `1010` (protocol/policy) | `disconnected` |
@@ -115,6 +116,22 @@ manager's shutdown error before it waits for anything. Once shutdown has begun,
 a pending `ping(_:)` throws that shutdown error even when the session's
 invalidation failed its connection and ended the ping first. None of these is
 published as an `.error(_:)`: the lifecycle reports how the connection ended.
+
+### What a disconnect waits for
+
+`disconnect(_:closeCode:)` on an open socket moves the task to `disconnecting`
+and calls `URLSessionWebSocketTask.cancel(with:reason:)`. Foundation then sends
+a close frame, closes the connection and calls `didCloseWith` with the caller's
+own code. It does not wait for the peer's close frame and does not report the
+code in it. The task therefore ends `disconnected` with `.manual(closeCode)`,
+usually within milliseconds, whatever the peer does.
+
+`closeHandshakeTimeout` bounds only the time until the manager has processed
+`didCloseWith`. When it runs out first, the manager cancels the connection and
+ends the task `disconnected` with `.handshakeTimeout(closeCode)`. The callback
+can be missing, or it can still be waiting behind other events of the same
+manager, for example while a callback handler runs. An application that needs
+the peer's answer has to ask for it in its own messages before it disconnects.
 
 ## Auto-reconnect invariants
 
