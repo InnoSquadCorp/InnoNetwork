@@ -23,8 +23,8 @@ struct WebSocketCloseDispositionObservationTests {
         let task = try await harness.connectAndReady()
 
         await harness.manager.disconnect(task, closeCode: .goingAway)
-        // Simulate the delegate callback that lands once URLSession hands
-        // control back after the peer acknowledges close.
+        // Simulate the delegate callback that lands once URLSession has
+        // closed the connection.
         harness.manager.handleDisconnected(
             taskIdentifier: harness.stubTaskIdentifier,
             closeCode: .goingAway,

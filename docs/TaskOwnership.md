@@ -30,7 +30,7 @@ and event streams do not map to structured child tasks owned by one caller.
 
 | Task | Owner | Cancel rule | Notes |
 |---|---|---|---|
-| WebSocket close-handshake timeout | `WebSocketRuntimeRegistry` per task runtime | Cancel from the reducer's terminal cleanup path when close ack or timeout wins | Stale `didOpen` callbacks must reduce to `ignoreStaleCallback` while manual disconnect is in progress. |
+| WebSocket close-handshake timeout | `WebSocketRuntimeRegistry` per task runtime | Cancel from the reducer's terminal cleanup path when `didCloseWith` or the timeout wins | Stale `didOpen` callbacks must reduce to `ignoreStaleCallback` while manual disconnect is in progress. |
 | WebSocket reconnect timer | `WebSocketRuntimeRegistry` via `WebSocketReconnectCoordinator` | Cancel when manual disconnect wins, when max attempts fail, or when the task reaches a terminal state | Reconnect timer firing is reduced to a fresh `connecting` generation before URLSession starts. |
 | WebSocket heartbeat loop | `WebSocketRuntimeRegistry` via `WebSocketHeartbeatCoordinator` | Cancel on manual disconnect, peer terminal close, ping timeout terminal failure, or reconnect handoff | Heartbeat events are scoped to one connection generation; ping timeouts route through the delegate-event queue so callback ordering stays FIFO. |
 | Event delivery worker tasks | `TaskEventHub` or `NetworkEventHub` partition/consumer state | Close the partition from the owning manager before registry removal; consumer workers drain or finish according to the hub boundary | Slow consumers must not block fast consumers. Final request, download, and WebSocket outcomes are forced into every snapshotted consumer queue, but handler delivery remains asynchronous. |
