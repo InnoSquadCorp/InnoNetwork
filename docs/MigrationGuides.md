@@ -3,21 +3,20 @@
 This page is a practical map for moving existing Apple-client networking code
 onto InnoNetwork without rewriting every endpoint at once.
 
-## Current 6.1.1 baseline
+## Current 7.0.0 baseline
 
-Install published 6.1.1. From 5.x, follow [the 6.0 compatibility migration](Migration-6.0.0.md),
-then [the 6.1 encoded-request migration](Migration-EncodedRequests.md). 6.1.1 has
-no runtime API changes from 6.1.0. From older versions, apply each major migration
-in order and compile your application after each step. HLS now belongs to
-InnoNetwork-Stream; Protobuf belongs to InnoNetwork-Protobuf. Their 6.1.1 releases
-pin Core 6.1.1 exactly; do not infer compatibility from matching major numbers.
+Install published 7.0.0. From 6.1, follow [the 7.0 migration guide](Migration-7.0.0.md).
+From 6.0, apply [the 6.1 encoded-request migration](Migration-EncodedRequests.md)
+first: 6.1 added `invalidPayload`, which an exhaustive `switch` over
+`NetworkConfigurationFailureReason` must handle. From 5.x, start with
+[the 6.0 compatibility migration](Migration-6.0.0.md), then apply the 6.1 and 7.0
+guides. From older versions, apply each major migration in order and compile your
+application after each step.
 
-## Toward 7.0
-
-7.0.0 is approved for release; readiness is not publication. Its source
-migration from 6.x is recorded in [the 7.0 migration guide](Migration-7.0.0.md)
-so integrations can be prepared ahead of the release; keep installing 6.1.1
-until the `7.0.0` tag and GitHub Release are published.
+HLS belongs to InnoNetwork-Stream; Protobuf belongs to InnoNetwork-Protobuf. Their
+6.1.1 releases pin Core 6.1.1 exactly, so an application that uses either package
+stays on 6.1.1 until that package publishes a release for 7.0. Do not infer
+compatibility from matching major numbers.
 
 ## From InnoNetwork 4.x
 

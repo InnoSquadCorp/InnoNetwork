@@ -67,7 +67,7 @@ not remove another package's incompatible SwiftSyntax constraint either.
 
 The Swift tools 6.2 and deployment-floor contract stays unchanged; the dependency
 updates still require both supported compiler lanes and minimum-platform builds.
-The current MacroSupport surface is minor-bound to Core 6.1 and SwiftSyntax
+The 6.1 MacroSupport surface is minor-bound to Core 6.1 and SwiftSyntax
 604.0.x. Companion macros must align that range and revalidate Debug/Release,
 macro-disabled and JSON-coexistence consumers against the exact intended Core
 revision. Do not infer that a retained Crypto 4 lock is an independent companion

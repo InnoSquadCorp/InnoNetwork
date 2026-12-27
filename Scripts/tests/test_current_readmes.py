@@ -33,8 +33,8 @@ class CurrentReadmeTests(unittest.TestCase):
         self.assertTrue(MODULE.validate(self.root))
 
     def test_missing_contract_fails(self):
-        self.mutate('README.ko.md', 'NetworkFailure', 'OtherFailure')
-        self.assertTrue(any('missing shared contract NetworkFailure' in e for e in MODULE.validate(self.root)))
+        self.mutate('README.ko.md', 'NetworkErrorSummary', 'OtherSummary')
+        self.assertTrue(any('missing shared contract NetworkErrorSummary' in e for e in MODULE.validate(self.root)))
 
     def test_swift_example_drift_fails(self):
         self.mutate('README.es.md', 'GetUser(id: 42)', 'GetUser(id: 99)')

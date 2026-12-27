@@ -5,7 +5,7 @@ let package = Package(
     name: "Consumer",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/InnoSquadCorp/InnoNetwork.git", exact: "6.1.0")
+        .package(url: "https://github.com/InnoSquadCorp/InnoNetwork.git", exact: "7.0.0")
     ],
     targets: [
         .target(

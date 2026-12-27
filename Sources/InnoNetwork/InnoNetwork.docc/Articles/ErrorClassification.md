@@ -323,9 +323,8 @@ analytics, or logs.
 ## NSError bridging
 
 `NetworkError` bridges through the stable `com.innosquad.innonetwork` NSError
-domain. The 6.1.1 contract uses stable numeric codes so observability pipelines
-can group failures without
-parsing localized strings. Underlying Foundation errors
+domain. Its numeric codes are stable, so observability pipelines can group
+failures without parsing localized strings. Underlying Foundation errors
 are preserved inside ``SendableUnderlyingError`` for `.underlying` and timeout
 cases, but ``NetworkError/errorCode`` always returns an InnoNetwork-owned
 ``NetworkErrorCode`` value rather than a Foundation `URLError.Code`. Status-code

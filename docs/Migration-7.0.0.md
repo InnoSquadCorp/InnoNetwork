@@ -1,10 +1,14 @@
 # Migration Guide: 7.0.0
 
-This guide describes the approved InnoNetwork 7.0 compatibility reset.
-Readiness does not prove publication. Keep production applications on 6.1.1
-until the `7.0.0` tag and GitHub Release are published; the installation
-guidance in the [README](../README.md#quick-start) names 6.1.1 until then.
-Apply this guide when you move a 6.x integration to the 7.0 line.
+This guide describes the InnoNetwork 7.0 compatibility reset,
+[published as 7.0.0](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0)
+on 2026-12-26 UTC. Apply it when you move a 6.x integration to the 7.0 line; the
+[README](../README.md#quick-start) shows how to install the release.
+
+The guide starts from 6.1. From 6.0, apply the
+[6.1 encoded-request migration](Migration-EncodedRequests.md) first: 6.1 added
+`invalidPayload`, which an exhaustive `switch` over
+`NetworkConfigurationFailureReason` must handle.
 
 InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork
 6.1.1 exactly. If your app uses either package, wait for a release of that
@@ -1022,8 +1026,9 @@ cannot reach.
 
 The complete list is recorded in `Scripts/api-breaks/7.0.0-public.allowlist`
 (consumer-visible, each named in this guide) and
-`Scripts/api-breaks/7.0.0-package.allowlist`. `Scripts/check_api_breaking_changes.sh`
-runs the comparison and fails on any breaking change that is not listed there.
+`Scripts/api-breaks/7.0.0-package.allowlist`. The release preflight of 7.0.0 ran
+`Scripts/check_api_breaking_changes.sh`, which fails on any breaking change that
+is not listed there.
 
 ## Validation order
 

@@ -43,7 +43,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 InnoNetwork is a type-safe Swift network library with **9 runtime products** and
-the compiler-host-only **InnoNetworkMacroSupport** product (published 6.1.1).
+the compiler-host-only **InnoNetworkMacroSupport** product (published 7.0.0).
 The former HLS products live in the sibling InnoNetwork-Stream package.
 
 The repository also contains independent Android and Web/React 1.0.0

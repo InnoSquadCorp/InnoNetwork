@@ -67,10 +67,12 @@ own version lines and are not part of a Swift release.
   endpoint paths so OkHttp URL normalization cannot move a generated request
   above its configured base path.
 
-## [7.0.0] - 2026-12-24
+## [7.0.0] - 2026-12-26
 
-Approved release contents; the date is intended until publication. Confirm the
-matching tag and GitHub Release before adopting this version.
+[Published on 2026-12-26 UTC](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0)
+at 13:50:59Z. The annotated tag resolves to
+`3b7418fdde13320318568f55f39c7c09133722ff`. The tagged copy of this
+file shows the intended date, 2026-12-24.
 
 ### Added
 

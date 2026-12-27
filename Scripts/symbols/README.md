@@ -22,8 +22,8 @@ Stable compatibility promise.
 ## Current sizes (InnoNetwork 6.0.0 release baseline)
 
 This table includes the published 6.1.0 encoded-request addition.
-It also includes the approved 7.0.0 compatibility reset; readiness is not
-publication. The published 6.1.1 inventory is 1,764 declarations; 7.0.0 removes
+It also includes the published 7.0.0 compatibility reset. The published 6.1.1
+inventory is 1,764 declarations; 7.0.0 removes
 the operation-client facade and adds the typed error model, the expired
 resumable-session error and the terminal WebSocket handshake network
 disposition, for a net change of +7.

@@ -2,10 +2,9 @@
 
 ## 7.0.0 Scope
 
-7.0.0 is approved for release; readiness is not publication. Until the `7.0.0`
-tag and GitHub Release are published, 6.1.1 remains the current published
-release. 7.0.0 is a compatibility reset with one theme — one client, one
-configuration type, one error type — and adds no product or dependency:
+7.0.0 is the current published release. It is a compatibility reset with one
+theme — one client, one configuration type, one error type — and adds no product
+or dependency:
 
 - operation handles start on the client itself, and the 6.x operation-client
   facade, its configuration wrapper and its value-only failure type are
@@ -28,7 +27,7 @@ way the core configuration was unified are outside 7.0.0.
 
 ## 6.0.0 Release Boundary
 
-This section records the historical 6.0 scope; 6.1.1 is now published. The approved scope combines the
+This section records the historical 6.0 scope. The approved scope combines the
 compatibility reset and all previously planned 6.1 candidates in one release.
 The operation-first contract moves into `InnoNetwork`, HLS moves to InnoNetwork-Stream,
 and recovery decisions gain explicit HTTP, authentication, and replay-safety
@@ -59,7 +58,7 @@ remote/device/service acceptance boundaries are recorded in that execution ledge
 ## 6.0.0 Included Capabilities
 
 All implemented capabilities below belong to the unified 6.0 release. Future
-6.x additions require an API sketch, a named adopter or reproducible protocol
+additions require an API sketch, a named adopter or reproducible protocol
 gap, negative-path tests, and a measurement or fixture that can become a
 permanent gate. Stable promotion remains a separate evidence-based decision.
 
@@ -166,7 +165,7 @@ permanent gate. Stable promotion remains a separate evidence-based decision.
 ## Historical release context
 
 Everything below this heading is retained as design history for the 4.x and
-5.x lines. It is not the active 6.0 scope or a committed 6.1 backlog.
+5.x lines. It is not an active scope or a committed backlog.
 
 ## 5.0.0 Release Scope
 

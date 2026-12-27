@@ -54,6 +54,12 @@ STATUSES = {
     "published": "Status: Published",
 }
 HEADING = "# InnoNetwork 7.0.0 Release Notes"
+# The live ledger keeps its 6.x title until 7.0.0 is published.
+API_TITLES = {
+    "draft": "# API Stability (6.x)",
+    "ready": "# API Stability (6.x)",
+    "published": "# API Stability (7.x)",
+}
 API_HEADINGS = {
     "draft": "### 7.0 compatibility reset (unreleased draft)",
     "ready": "### 7.0 compatibility reset (approved, not yet published)",
@@ -266,6 +272,8 @@ def validate(root, ref=None):
         require(state == "published" or headings[1] == seven_headings[0],
                 "the Ready 7.0.0 changelog entry must follow Unreleased")
 
+    api_titles = [line for line in documents["api"].splitlines() if line.startswith("# API Stability")]
+    require(api_titles == [API_TITLES[state]], "API_STABILITY.md requires the title '%s'" % API_TITLES[state])
     api_headings = [line for line in documents["api"].splitlines() if line.startswith("### 7.0 compatibility reset")]
     require(api_headings == [API_HEADINGS[state]], "API_STABILITY.md requires the heading '%s'" % API_HEADINGS[state])
 

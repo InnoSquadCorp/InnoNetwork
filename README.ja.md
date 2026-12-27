@@ -10,7 +10,7 @@ InnoNetwork は Apple プラットフォーム向けの型安全な非同期 Swi
 - **Android と Web にも対応。** Android（OkHttp）と Web/React の 1.0.0 リリース候補ソースは [`Platforms`](Platforms/README.md) にあります。
 - **コーディングエージェント対応。** 同梱の [Claude Code・Codex スキル](skills/README.md) がエージェントに現在の API を伝えます。
 
-> **7.0.0 のリリース準備状況。** 7.0.0 のリリース内容は承認されています。承認は公開を意味しません。`7.0.0` のタグと GitHub Release が公開されるまで、現行リリースは 6.1.1 です。この README は `7.0.0` タグでも 6.1.1 を説明しており、サンプルの一部は 7.0.0 ではコンパイルできません。公開後に 7.0.0 を使うときは、インストール例のバージョンを `7.0.0` に変更し、[7.0 移行ガイド](docs/Migration-7.0.0.md) に従ってください。
+> **7.0.0 の変更点。** クライアント、設定型、エラー型がそれぞれ一つになりました。6.x から移行する場合は [7.0 移行ガイド](docs/Migration-7.0.0.md) に従ってください。InnoNetwork-Stream 6.1.1 と InnoNetwork-Protobuf 6.1.1 は InnoNetwork 6.1.1 だけを受け付けます。どちらかを使うアプリは、そのパッケージが 7.0 対応版を公開するまで 6.1.1 を使い続けてください。
 
 ## 要件とインストール
 
@@ -20,14 +20,14 @@ Swift **6.2+** と Swift 6 言語モードが必要です。最低対応 OS は 
 // Package.swift — dependencies
 .package(
     url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-    .upToNextMinor(from: "6.1.1")
+    .upToNextMinor(from: "7.0.0")
 )
 
 // Package.swift — target dependencies
 .product(name: "InnoNetwork", package: "InnoNetwork")
 ```
 
-再現性が必要なら `.exact("6.1.1")` を使います。パッチ範囲なら Provisionally Stable API の次の minor での変更を自動採用しません。`Package.resolved` を確認してください。マクロを使わない場合は依存宣言に `traits: []` を追加し、プロトコルを手動実装します。全依存経路で `Macros` を無効にする必要があります。SwiftPM は SwiftSyntax など manifest 上の依存を引き続き解決・取得することがあります。
+再現性が必要なら `.exact("7.0.0")` を使います。パッチ範囲なら Provisionally Stable API の次の minor での変更を自動採用しません。`Package.resolved` を確認してください。マクロを使わない場合は依存宣言に `traits: []` を追加し、プロトコルを手動実装します。全依存経路で `Macros` を無効にする必要があります。SwiftPM は SwiftSyntax など manifest 上の依存を引き続き解決・取得することがあります。
 
 ## 最初のリクエスト
 
@@ -57,9 +57,9 @@ print(user.name)
 
 ## 現在のバージョンと範囲
 
-この README が説明する安定版は **6.1.1**、公開日は 2026-10-07 UTC です。6.1.0 からランタイムや公開 API を変えず、文書とツールを修正したパッチです。タグの revision は `44e4ca28c50c03f817231a077c0f3bdfdbc859c8` です。現行の七言語ガイドは同じ導入・例・契約範囲を扱い、詳細は [英語 README](README.md) にあります。
+この README が説明する安定版は **7.0.0**、公開日は 2026-12-26 UTC です。互換性のない変更を含む major で、クライアント・設定型・エラー型をそれぞれ一つにまとめました。製品や依存は追加していません。タグの revision は `3b7418fdde13320318568f55f39c7c09133722ff` です。現行の七言語ガイドは同じ導入・例・契約範囲を扱い、詳細は [英語 README](README.md) にあります。
 
-[6.1.1 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) · [Release notes](docs/releases/6.1.1.md)
+[7.0.0 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0) · [Release notes](docs/releases/7.0.0.md)
 
 ## 製品の選択
 
@@ -81,7 +81,7 @@ print(user.name)
 
 - `InnoNetworkTestSupport` — 利用側テスト用 helper。production target にはリンクしない
 
-`InnoNetworkMacroSupport` はコンパイラホスト専用です。HLS は別の [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream)、Protobuf は [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf) にあります。両方の 6.1.1 は Core 6.1.1 を厳密に固定します。Stream のモジュールは引き続き `InnoNetworkHLS`、`InnoNetworkHLSLive`、`InnoNetworkHLSAVFoundation`、`InnoNetworkHLSAudio` で、`InnoNetworkStream` モジュールはありません。Audio には Swift 6.4 のコンパイル条件と OS 27 の availability 制約があります。Protobuf の推奨 product は `InnoNetwork-Protobuf`、import は `InnoNetworkProtobuf` です。
+`InnoNetworkMacroSupport` はコンパイラホスト専用です。HLS は別の [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream)、Protobuf は [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf) にあります。両方の 6.1.1 は Core 6.1.1 を厳密に固定するため、どちらかを使うアプリは、7.0 対応版が公開されるまで Core も 6.1.1 を使います。Stream のモジュールは引き続き `InnoNetworkHLS`、`InnoNetworkHLSLive`、`InnoNetworkHLSAVFoundation`、`InnoNetworkHLSAudio` で、`InnoNetworkStream` モジュールはありません。Audio には Swift 6.4 のコンパイル条件と OS 27 の availability 制約があります。Protobuf の推奨 product は `InnoNetwork-Protobuf`、import は `InnoNetworkProtobuf` です。
 
 ## 設定・認証・セキュリティ
 
@@ -89,7 +89,7 @@ print(user.name)
 
 ## エラーとリトライ
 
-`request` と `upload` は `NetworkError` を送出します。キャンセル、HTTP ステータス、デコード、設定、信頼評価の失敗を区別してください。エラー例はまだ終了していない client で独立に実行します。GET/HEAD/OPTIONS/TRACE がデフォルトの再試行対象です。更新処理の再実行にはサーバーの冪等性保証が必要です。401 は調整された refresh を許可し得ますが、403 は自動 refresh・replay の許可ではありません。
+`request` と `upload` は `NetworkError` を送出します。キャンセル、HTTP ステータス、デコード、設定、信頼評価、認証の失敗（`.authentication`）、クライアント側ポリシーによる拒否（`.policyRejected`）を区別してください。エラー例はまだ終了していない client で独立に実行します。GET/HEAD/OPTIONS/TRACE がデフォルトの再試行対象です。更新処理の再実行にはサーバーの冪等性保証が必要です。401 は調整された refresh を許可し得ますが、403 は自動 refresh・replay の許可ではありません。
 
 ```swift
 do {
@@ -109,16 +109,15 @@ do {
 
 ## 操作の所有権と終了
 
-操作例はリクエスト例とは別に実行します。`value()` は応答 payload を保持しない値分類 `NetworkFailure` を送出します。`value()` を待つ task のキャンセルは operation に転送されます。明示的キャンセルには handle を保持してください。`cancel()` は所有者が処理を不要としたときの API で、完了後に呼んでも結果は取り消しません。イベントは bounded な開始・終端を保持し、結果は `value()` から取得します。イベント iterator の破棄だけで全処理がキャンセルされるとは限りません。
+操作例はリクエスト例とは別に実行します。`client.start(_:)` はすぐに handle を返し、`value()` は `request` と同じ `NetworkError` を送出します。`error.summary` は応答 payload を保持しない値分類 `NetworkErrorSummary` です。`value()` を待つ task のキャンセルは operation に転送されます。明示的キャンセルには handle を保持してください。`cancel()` は所有者が処理を不要としたときの API で、完了後に呼んでも結果は取り消しません。イベントは bounded な開始・終端を保持し、結果は `value()` から取得します。イベント iterator の破棄だけで全処理がキャンセルされるとは限りません。
 
 ```swift
-let operations = OperationNetworkClient(client: client)
-let operation = operations.start(GetUser(id: 42))
+let operation = client.start(GetUser(id: 42))
 do {
     let user = try await operation.value()
     print(user.name)
 } catch {
-    print(error) // NetworkFailure
+    print(error.summary) // NetworkErrorSummary
 }
 // Owner: call operation.cancel() when in-flight work is no longer needed.
 await client.shutdown()
@@ -128,11 +127,11 @@ await client.shutdown()
 
 ## 移行
 
-5.x からは [6.0 移行](docs/Migration-6.0.0.md)、続いて [6.1 encoded request](docs/Migration-EncodedRequests.md) を適用します。`InnoNetworkNext` を削除し `InnoNetwork` を import します。HLS の SwiftPM package 所有者を `InnoNetwork-Stream` に変更し、HLS import 名は維持します。JSON マクロは変わらず、binary codec は公開 `EncodedRequest` 境界を使います。6.1.0 から 6.1.1 に追加のソース移行はありません。旧 major のガイドは歴史的契約です。
+6.x からは [7.0 移行ガイド](docs/Migration-7.0.0.md) を適用します。`OperationNetworkClient` は `client.start(_:)` に、`NetworkFailure` は `NetworkErrorSummary` に置き換わり、削除された名前の代わりはコンパイラが示します。5.x からは先に [6.0 移行](docs/Migration-6.0.0.md)、続いて [6.1 encoded request](docs/Migration-EncodedRequests.md) を適用します。`InnoNetworkNext` を削除し `InnoNetwork` を import します。HLS の SwiftPM package 所有者を `InnoNetwork-Stream` に変更し、HLS import 名は維持します。JSON マクロは変わらず、binary codec は公開 `EncodedRequest` 境界を使います。旧 major のガイドは歴史的契約です。
 
 ## 検証とドキュメント
 
-例はソースとの照合と静的検査の対象です。Swift ビルド、DocC レンダリング、実機試験、母語話者による校閲を実施したという意味ではありません。対応する Apple 環境で以下を実行し、実サービス、復元、認証、キャンセルはアプリで別途検証してください。スキルの exact 6.1.0 テスト記録は後続の全パッチを検証した証拠ではありません。
+例はソースとの照合と静的検査の対象です。Swift ビルド、DocC レンダリング、実機試験、母語話者による校閲を実施したという意味ではありません。対応する Apple 環境で以下を実行し、実サービス、復元、認証、キャンセルはアプリで別途検証してください。スキルの exact 7.0.0 テスト記録は後続の全パッチを検証した証拠ではありません。
 
 ```bash
 swift test
