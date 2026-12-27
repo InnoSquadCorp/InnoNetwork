@@ -252,6 +252,15 @@ release artifacts are generated.
   cannot prevent the other surfaces from reporting. WebSocket and OpenAPI stay
   best-effort because their public fixtures are third-party services; the fixed
   Download fixture is a blocking regression signal for completion staging.
+- A best-effort smoke never fails its job. When its endpoint does not answer or
+  the smoke fails, the job adds a warning annotation and a job summary with both
+  outcomes, where `smoke: skipped` means that the smoke did not run. A green job
+  counts as a passed smoke only without that warning. The repository variables
+  `INNONETWORK_WEBSOCKET_SMOKE_URL` and `INNONETWORK_OPENAPI_SMOKE_BASE_URL`
+  replace the default endpoints.
+- `WebSocketLoopbackEchoTests` runs the WebSocket smoke's path on every test run:
+  connect, text and binary echo, ping, and normal close over a real `URLSession`
+  against a server on the loopback interface.
 
 ## Local Reproduction
 

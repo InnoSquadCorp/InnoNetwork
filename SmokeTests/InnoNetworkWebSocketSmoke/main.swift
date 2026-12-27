@@ -29,7 +29,7 @@ guard runIntegration else {
         connect/send/echo path:
 
             INNONETWORK_RUN_INTEGRATION=1 swift run InnoNetworkWebSocketSmoke \\
-                wss://echo.websocket.events
+                wss://echo.websocket.org
 
         """
     FileHandle.standardOutput.write(Data(note.utf8))

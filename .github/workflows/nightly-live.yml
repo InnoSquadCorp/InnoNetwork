@@ -59,6 +59,8 @@ jobs:
     name: WebSocket smoke
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      INNONETWORK_WEBSOCKET_SMOKE_URL: ${{ vars.INNONETWORK_WEBSOCKET_SMOKE_URL || 'wss://echo.websocket.org' }}
 
     steps:
       - name: Checkout
@@ -86,18 +88,40 @@ jobs:
       - name: Resolve dependencies
         run: xcrun swift package resolve
 
+      # The echo server is a third-party service, so neither its outage nor a
+      # failed smoke fails the job. The last step makes both visible.
+      - name: Check WebSocket smoke endpoint
+        id: endpoint
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # The runner's curl does not speak WebSocket, so ask the same host
+          # over HTTPS. Any HTTP status counts as an answer, because an echo
+          # endpoint may refuse a plain GET.
+          curl --connect-timeout 5 --max-time 10 -sS -o /dev/null \
+            "https://${INNONETWORK_WEBSOCKET_SMOKE_URL#*://}"
+
       - name: WebSocket smoke (live)
+        id: smoke
+        if: steps.endpoint.outcome == 'success'
         timeout-minutes: 10
         continue-on-error: true
         env:
           INNONETWORK_RUN_INTEGRATION: '1'
-          INNONETWORK_WEBSOCKET_SMOKE_URL: ${{ vars.INNONETWORK_WEBSOCKET_SMOKE_URL || 'wss://echo.websocket.events' }}
         run: |
           set -euo pipefail
-          curl --connect-timeout 5 --max-time 10 -fsS -o /dev/null \
-            "$INNONETWORK_WEBSOCKET_SMOKE_URL"
           xcrun swift run -c release InnoNetworkWebSocketSmoke \
             "$INNONETWORK_WEBSOCKET_SMOKE_URL"
+
+      - name: Report WebSocket smoke result
+        if: ${{ !cancelled() && steps.smoke.outcome != 'success' }}
+        env:
+          ENDPOINT_OUTCOME: ${{ steps.endpoint.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          message="No passing WebSocket smoke in this run (endpoint check: $ENDPOINT_OUTCOME, smoke: $SMOKE_OUTCOME). It is best-effort and does not fail the job."
+          echo "::warning title=WebSocket smoke::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
 
   persistent-cache:
     name: Persistent cache smoke
@@ -183,6 +207,8 @@ jobs:
     name: OpenAPI adapter smoke
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      INNONETWORK_OPENAPI_SMOKE_BASE_URL: ${{ vars.INNONETWORK_OPENAPI_SMOKE_BASE_URL || 'https://jsonplaceholder.typicode.com' }}
 
     steps:
       - name: Checkout
@@ -210,15 +236,34 @@ jobs:
       - name: Resolve dependencies
         run: xcrun swift package resolve
 
-      - name: OpenAPI adapter smoke (live)
-        timeout-minutes: 10
+      # Best-effort like the WebSocket smoke: the JSON API is a third-party
+      # service, and the last step makes an outage or a failed smoke visible.
+      - name: Check OpenAPI smoke endpoint
+        id: endpoint
         continue-on-error: true
-        env:
-          INNONETWORK_RUN_INTEGRATION: '1'
-          INNONETWORK_OPENAPI_SMOKE_BASE_URL: ${{ vars.INNONETWORK_OPENAPI_SMOKE_BASE_URL || 'https://jsonplaceholder.typicode.com' }}
         run: |
           set -euo pipefail
           curl --connect-timeout 5 --max-time 10 -fsSI \
             "$INNONETWORK_OPENAPI_SMOKE_BASE_URL"
+
+      - name: OpenAPI adapter smoke (live)
+        id: smoke
+        if: steps.endpoint.outcome == 'success'
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          INNONETWORK_RUN_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
           xcrun swift run -c release InnoNetworkOpenAPISmoke \
             "$INNONETWORK_OPENAPI_SMOKE_BASE_URL"
+
+      - name: Report OpenAPI adapter smoke result
+        if: ${{ !cancelled() && steps.smoke.outcome != 'success' }}
+        env:
+          ENDPOINT_OUTCOME: ${{ steps.endpoint.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          message="No passing OpenAPI adapter smoke in this run (endpoint check: $ENDPOINT_OUTCOME, smoke: $SMOKE_OUTCOME). It is best-effort and does not fail the job."
+          echo "::warning title=OpenAPI adapter smoke::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
