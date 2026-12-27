@@ -49,6 +49,9 @@ class NightlyLiveSmokeTests(unittest.TestCase):
             with self.subTest(job=name), tempfile.TemporaryDirectory() as directory:
                 endpoint, smoke, report = steps[-3:]
                 self.assertEqual((endpoint['id'], smoke['id']), ('endpoint', 'smoke'))
+                # Neither an outage nor a failed smoke may fail the job.
+                for step in (endpoint, smoke):
+                    self.assertIs(step.get('continue-on-error'), True, step['name'])
                 self.assertEqual(smoke['if'], "steps.endpoint.outcome == 'success'")
                 # `outcome` keeps the failure that continue-on-error removes
                 # from `conclusion`, and `skipped` for a smoke that never ran.
