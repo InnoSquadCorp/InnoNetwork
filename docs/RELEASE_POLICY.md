@@ -13,12 +13,12 @@
 
 ## Release Process
 
-The canonical `docs/releases/6.1.0.md` describes the new encoded-request
-candidate. The earlier 6.1 roadmap absorbed into 6.0 is retained at
+The canonical `docs/releases/6.1.0.md` describes the published encoded-request
+release. The earlier 6.1 roadmap absorbed into 6.0 is retained at
 `docs/releases/archive/6.1.0-superseded-roadmap.md` and must stay unpublished.
 The 6.0 state validator checks that archive in current trees, while supporting
 its original path when validating immutable old refs. Passing that historical
-gate is not approval to mark the new 6.1 candidate Ready.
+gate is not approval to mark any later release Ready.
 
 1. Update `CHANGELOG.md`
 2. Confirm `docs/releases/<version>.md`. While the release is being prepared,
@@ -129,12 +129,12 @@ gate is not approval to mark the new 6.1 candidate Ready.
 
 ## InnoNetwork and companion publication order
 
-Core, InnoNetwork-Stream and InnoNetwork-Protobuf 6.1.1 are published. For
-future coordinated releases, preserve this dependency-first validation order;
-local-path evidence does not replace clean remote-tag consumer validation.
+Core 7.0.0 is published. The latest InnoNetwork-Stream and InnoNetwork-Protobuf
+releases are 6.1.1, which require Core 6.1.1 exactly; neither has a release for
+7.0 yet. For every coordinated release, preserve this dependency-first validation
+order; local-path evidence does not replace clean remote-tag consumer validation.
 
-1. Complete the InnoNetwork 6 root contract, consumer, and full preflight
-   gates.
+1. Complete the InnoNetwork root contract, consumer, and full preflight gates.
 2. Publish and verify the intended InnoNetwork version first.
 3. Resolve InnoNetwork-Stream without `INNONETWORK_LOCAL_PATH`, complete its HLS and
    five-platform release gates, then publish its matching approved version.

@@ -1483,8 +1483,8 @@ struct WebSocketListenerLifecycleTests {
         #expect(await waitForListenerCleanup(manager: manager, task: task))
     }
 
-    @Test("Manual disconnect remains disconnecting until close ack arrives")
-    func manualDisconnectWaitsForCloseAck() async throws {
+    @Test("Manual disconnect remains disconnecting until the close callback arrives")
+    func manualDisconnectWaitsForCloseCallback() async throws {
         let harness = StubMessagingHarness()
         let manager = harness.manager
 

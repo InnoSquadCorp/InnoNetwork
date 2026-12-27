@@ -22,9 +22,9 @@ interceptors, cookies, CORS, CSP, or observability integrations.
 ## Swift-main alignment and scope
 
 The root SwiftPM distribution follows the current `main` branch and the latest
-public stable release is 6.1.1. It contains nine runtime products plus the
+public stable release is 7.0.0. It contains nine runtime products plus the
 compiler-host-only `InnoNetworkMacroSupport` product. Android/Web 1.0 align the
-core native-session behaviors, not every Swift product or every 6.x pipeline
+core native-session behaviors, not every Swift product or every 7.x pipeline
 feature.
 
 | Contract | Apple root | Android 1.0 | Web 1.0 |

@@ -7,9 +7,9 @@ Versioning.
 
 ## [Unreleased]
 
-These entries cover the Android and Web 1.0.0 release candidates under
-`Platforms/`. They follow their own version lines and are not part of the
-Swift 7.0.0 release.
+Swift changes since 7.0.0 come first in each list. The other entries cover the
+Android and Web 1.0.0 release candidates under `Platforms/`. They follow their
+own version lines and are not part of a Swift release.
 
 ### Added
 
@@ -37,6 +37,12 @@ Swift 7.0.0 release.
 
 ### Fixed
 
+- Request the WebSocket close at user-initiated priority when
+  `disconnect(_:closeCode:)` or `disconnectAll(closeCode:)` runs below it.
+  Foundation closes the connection without waiting for the close frame, and
+  the close could overtake the frame, so the server saw an abnormal closure
+  (`1006`) instead of the close code. The frame remains best effort.
+
 - Decode Android typed responses on an injectable dispatcher, defaulting to
   `Dispatchers.Default`, rather than blocking the caller's main thread.
 - Complete clean-runner Maven metadata verification from Maven Central without
@@ -61,10 +67,12 @@ Swift 7.0.0 release.
   endpoint paths so OkHttp URL normalization cannot move a generated request
   above its configured base path.
 
-## [7.0.0] - 2026-12-24
+## [7.0.0] - 2026-12-26
 
-Approved release contents; the date is intended until publication. Confirm the
-matching tag and GitHub Release before adopting this version.
+[Published on 2026-12-26 UTC](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0)
+at 13:50:59Z. The annotated tag resolves to
+`3b7418fdde13320318568f55f39c7c09133722ff`. The tagged copy of this
+file shows the intended date, 2026-12-24.
 
 ### Added
 

@@ -257,7 +257,11 @@ else
   require_line "Status: Ready for release" "$notes"
   release_date="$(sed -nE 's/^Release date: ([0-9]{4}-[0-9]{2}-[0-9]{2})$/\1/p' "$notes")"
   [[ -n "$release_date" ]] || fail "ready notes require a release date"
-  require_line "# API Stability (6.x)" "$api"
+  # Like the inventory, the live ledger's title is 6.x only until 7.0.0 is
+  # published; Scripts/validate_7_release_state.py checks it afterwards.
+  if [[ "$pin_inventory" == "1" ]]; then
+    require_line "# API Stability (6.x)" "$api"
+  fi
   require_contains '`6.0.0` is the approved compatibility baseline' "$api"
   require_contains '`6.0.0` is approved for release; readiness is not publication.' "$readme"
   require_contains 'Confirm the matching tag and GitHub Release before adopting 6.0.0.' "$notes"

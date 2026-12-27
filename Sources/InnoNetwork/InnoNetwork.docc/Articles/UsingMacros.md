@@ -25,9 +25,9 @@ another import.
 ## Stability contract
 
 `@APIDefinition(method:path:auth:)`, the default-enabled `Macros` trait, and
-the explicit `traits: []` opt-out are Stable in InnoNetwork 6. Existing
+the explicit `traits: []` opt-out are Stable since InnoNetwork 6.0. Existing
 accepted declarations keep their generated method, percent-encoded path,
-authentication, conformance, and payload-witness meaning throughout 6.x. New
+authentication, conformance, and payload-witness meaning throughout 7.x. New
 macro arguments may be added only with defaults. Manual ``APIDefinition``
 conformance remains the supported non-macro fallback.
 
@@ -202,13 +202,13 @@ dependency:
 dependencies: [
     .package(
         url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-        .upToNextMinor(from: "6.1.1"),
+        .upToNextMinor(from: "7.0.0"),
         traits: []
     )
 ]
 ```
 
-Use `exact: "6.1.1"` when a reproducible release build must not accept any
+Use `exact: "7.0.0"` when a reproducible release build must not accept any
 dependency update. Earlier major releases have different macro contracts;
 consult their tagged documentation when maintaining an older consumer.
 

@@ -91,10 +91,9 @@ let configuration = WebSocketConfiguration.advanced(
 
 ### Observing heartbeat attempts
 
-The 6.1.1 contract emits a `.ping` event before each heartbeat or manual ping
-attempt. Pair it with
-`.pong` and `.error(.pingTimeout)` to track heartbeat success, timeout, and
-approximate round-trip timing in application code.
+The manager emits a `.ping` event before each heartbeat or manual ping
+attempt. Pair it with `.pong` and `.error(.pingTimeout)` to track heartbeat
+success, timeout, and approximate round-trip timing in application code.
 
 For pong, event publication is attempted before the snapshotted manager
 handler is invoked. The event still uses ordinary bounded overflow and listener

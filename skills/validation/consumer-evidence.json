@@ -1,42 +1,42 @@
 {
   "status": "passed",
-  "started_at": "2026-10-07T01:11:18.266529+00:00",
-  "swift": "swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)\nTarget: arm64-apple-macosx27.0.0",
-  "xcode": "Xcode 27.0\nBuild version 27A266a",
+  "started_at": "2026-12-26T14:38:09.290839+00:00",
+  "swift": "swift-driver version: 1.127.15 Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-1700.6.4.2)\nTarget: x86_64-apple-macosx15.0",
+  "xcode": "Xcode 26.3\nBuild version 17C529",
   "source_sha256": {
-    "Package.resolved": "2f65dc503626e6f62a6351ac246588502c765601d8bcae13bfcd2da4ffc5f54d",
-    "Package.swift": "24b81da071dec5c46a08419f444722429868353c960f4dea7f4e58bbe3e984a1",
-    "Sources/NetworkSkillExample/Endpoints.swift": "8a46de9a82d502fc2d3e855281c8a31857805a535784a05476980eaa26c66aad",
-    "Tests/NetworkSkillExampleTests/ConsumerTests.swift": "7da56643db7b1c176f6d95f54e048549bc2ded322219a137d25f1f432ed28164"
+    "Package.resolved": "6407de4c3231eec4a821165935b88da5d7fc10d16f017d8964817fb397e399d6",
+    "Package.swift": "8764f276c400b306b9e4dc1505b49e85dbc0cf298d6fd3113fec631d7c3b13be",
+    "Sources/NetworkSkillExample/Endpoints.swift": "d3d9e8b37f03e0e33c67311e8cdb8fa360f972929cdb425b75fbffeffe9e841e",
+    "Tests/NetworkSkillExampleTests/ConsumerTests.swift": "2c80076cb1a5605612e15dcb51b8bf6e04471a1b1604dfd143e43079e7e5dd5a"
   },
   "dependencies": {
     "innonetwork": {
-      "version": "6.1.0",
-      "revision": "79ff9f535a0a15ad8b52ce49cb5a4b1ea1dfec16",
+      "version": "7.0.0",
+      "revision": "3b7418fdde13320318568f55f39c7c09133722ff",
       "clean": true,
       "prebuilt_selected": false
     },
     "swift-asn1": {
-      "version": "1.7.3",
-      "revision": "3b6410f7dee09eb33cdd26260c5fd47fda19b0e2",
+      "version": "1.8.1",
+      "revision": "298eca20ac3bff311aea140d21ee221f1cc04460",
       "clean": true,
       "prebuilt_selected": false
     },
     "swift-crypto": {
-      "version": "5.0.0",
-      "revision": "a9d1d5ab8951ada40cafff8c8e2b551dfde4f390",
+      "version": "5.4.0",
+      "revision": "df01f95c89b1e93435419ed15ffd51c9d98293db",
       "clean": true,
       "prebuilt_selected": false
     },
     "swift-http-types": {
-      "version": "1.8.0",
-      "revision": "bff4b6903cdc99dda49649dd52f46c11cfd3ed50",
+      "version": "1.9.0",
+      "revision": "622ede3abceeb0e842ff67f711a945042e6b911f",
       "clean": true,
       "prebuilt_selected": false
     },
     "swift-openapi-runtime": {
-      "version": "1.13.0",
-      "revision": "50ad7976f18fec6c09466d2aebf7be3dc9476cfb",
+      "version": "1.13.4",
+      "revision": "b9ebb3f06f1dac717156a04f0919ad444cbcf8f5",
       "clean": true,
       "prebuilt_selected": false
     },
@@ -44,18 +44,18 @@
       "version": "604.0.0",
       "revision": "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
       "clean": true,
-      "prebuilt_selected": true
+      "prebuilt_selected": false
     }
   },
   "swift_test_result": {
-    "tests": 13,
+    "tests": 14,
     "suites": 1,
     "failures": 0,
     "strict_concurrency": "complete",
     "warnings_as_errors": true
   },
-  "finished_at": "2026-10-07T01:11:38.231471+00:00",
-  "scope": "Exact remote 6.1.0; macOS mock transport; default Macros trait. SwiftSyntax prebuilt selected by SwiftPM.",
+  "finished_at": "2026-12-26T14:39:31.108373+00:00",
+  "scope": "Exact remote 7.0.0; macOS mock transport; default Macros trait. SwiftSyntax built from source, no prebuilt selected.",
   "reproduce": "python3 skills/innonetwork/scripts/validate_consumer.py --scratch-path /tmp/innonetwork-skill-validation",
   "negative_control": {
     "changed": "swift-crypto revision in disposable support.json only",
@@ -63,5 +63,5 @@
     "exit_code": 1,
     "before_build": true
   },
-  "support_range_note": "The stable 6.1.x support declaration is broader than this exact 6.1.0 baseline run; no 6.1.1 validation is claimed."
+  "support_range_note": "The stable 7.0.x support declaration is broader than this exact 7.0.0 baseline run; no other 7.0.x patch is claimed."
 }

@@ -1,0 +1,4 @@
+# `package`-scoped declarations whose shape changed in 7.1.0. They appear in
+# the API comparison but consumers cannot use them, so they need no migration
+# note. Each line is an exact diagnostic from
+# `swift package diagnose-api-breaking-changes 7.0.0`.

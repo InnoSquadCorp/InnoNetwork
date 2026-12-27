@@ -1,0 +1,7 @@
+# Consumer-visible breaking changes of 7.1.0 against the published 7.0.0.
+# Each line is an exact diagnostic from
+# `swift package diagnose-api-breaking-changes 7.0.0`, and every declaration it
+# names must also be named in docs/Migration-7.1.0.md.
+#
+# Stable declarations cannot break in a minor release. Entries here are
+# Provisionally Stable changes with a migration note.

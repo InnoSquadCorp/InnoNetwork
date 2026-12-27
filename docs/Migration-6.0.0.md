@@ -1,9 +1,12 @@
 # Migration Guide: 6.0.0
 
 This guide describes the approved InnoNetwork 6.0 compatibility reset.
-The historical readiness record is preserved separately; 6.1.1 is now published.
-Use current [installation guidance](../README.md#quick-start), then apply these
-source migrations and the [6.1 additions](Migration-EncodedRequests.md).
+The historical readiness record is preserved separately; 7.0.0 is the current
+release. From 5.x, apply these source migrations first, then the
+[6.1 additions](Migration-EncodedRequests.md) and the
+[7.0 migration guide](Migration-7.0.0.md). An app that uses InnoNetwork-Stream
+6.1.1 or InnoNetwork-Protobuf 6.1.1 stops at Core 6.1.1, which both packages
+require exactly.
 
 The previously planned 6.1 candidates are included in this 6.0 release scope.
 The unified baseline contains 1,700 public declarations. `@APIDefinition`
@@ -77,7 +80,7 @@ targets: [
 ]
 ```
 
-Current published 6.1.1 pair:
+Published 6.1.1 pair:
 
 ```swift
 dependencies: [

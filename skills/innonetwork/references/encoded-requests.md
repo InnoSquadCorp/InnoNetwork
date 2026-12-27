@@ -1,4 +1,4 @@
-# Buffered encoded requests — new in 6.1.0
+# Buffered encoded requests — 7.0.0
 
 `EncodedRequest<Output: Sendable>` decouples HTTP execution from Codable.
 `EncodedRequestBody` supplies content type, optional byte budget, and a deferred
@@ -24,18 +24,20 @@ returns a non-Codable value through the actual client pipeline.
 - A nil body and an encoder returning zero bytes are different: the latter
   supplies a content type and an empty body. GET cannot carry an encoded body.
 - Named `RequestSecurityProviding` credentials are rejected before factory
-  execution on this boundary. Session bearer auth and request signers are
-  supported. Use the existing JSON/multipart credential path if that is the
-  required contract; do not silently remove credentials.
+  execution on this boundary, as
+  `.authentication(.credential(.unsupportedExecution))`. Session bearer auth and
+  request signers are supported. Use the existing JSON/multipart credential path
+  if that is the required contract; do not silently remove credentials.
 
 ## Resource and response contracts
 
 `EncodedRequestBody.maximumBytes` checks the output **after** allocation.
 Use a bounded encoder or the appropriate file-backed Upload product for inputs
 too large to buffer. Negative budgets are invalid. `maximumResponseBytes`
-tightens, never increases, the configured client response cap. Coalescing only
-shares equivalent effective limits; do not assume one transport attempt for
-different caps.
+tightens, never increases, the configured client response cap. A response over the
+applied limit fails with `.policyRejected(.responseBodyLimitExceeded(...))`
+before the decoder runs. Coalescing only shares equivalent effective limits; do
+not assume one transport attempt for different caps.
 
 `.noContent()` requires both an empty body and status 204 or 205 by default.
 It is not a generic empty-message decoder. Custom no-content status sets replace
@@ -48,6 +50,6 @@ It counts codec invocations, not physical HTTP attempts. Keep callbacks short
 and avoid logging bytes, credentials, or arbitrary encoder error strings.
 
 Sources:
-[encoded request types and execution](https://github.com/InnoSquadCorp/InnoNetwork/blob/79ff9f535a0a15ad8b52ce49cb5a4b1ea1dfec16/Sources/InnoNetwork/EncodedRequest.swift),
-[named endpoint bridge](https://github.com/InnoSquadCorp/InnoNetwork/blob/79ff9f535a0a15ad8b52ce49cb5a4b1ea1dfec16/Sources/InnoNetwork/EncodedAPIDefinition.swift),
-[stability ledger](https://github.com/InnoSquadCorp/InnoNetwork/blob/79ff9f535a0a15ad8b52ce49cb5a4b1ea1dfec16/API_STABILITY.md).
+[encoded request types and execution](https://github.com/InnoSquadCorp/InnoNetwork/blob/3b7418fdde13320318568f55f39c7c09133722ff/Sources/InnoNetwork/EncodedRequest.swift),
+[named endpoint bridge](https://github.com/InnoSquadCorp/InnoNetwork/blob/3b7418fdde13320318568f55f39c7c09133722ff/Sources/InnoNetwork/EncodedAPIDefinition.swift),
+[stability ledger](https://github.com/InnoSquadCorp/InnoNetwork/blob/3b7418fdde13320318568f55f39c7c09133722ff/API_STABILITY.md).

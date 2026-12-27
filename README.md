@@ -2,7 +2,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [简体中文](README.zh-Hans.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-Current adoption guides share the 6.1.1 baseline, installation, request and operation examples, product boundaries, lifecycle, migration, and validation scope. The detailed reference below expands these topics in English. [Historical Korean README](docs/ko/README.md) is preserved for reference, not current installation advice.
+Current adoption guides share the 7.0.0 baseline, installation, request and operation examples, product boundaries, lifecycle, migration, and validation scope. The detailed reference below expands these topics in English. [Historical Korean README](docs/ko/README.md) is preserved for reference, not current installation advice.
 
 [![CI](https://github.com/InnoSquadCorp/InnoNetwork/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/InnoSquadCorp/InnoNetwork/actions/workflows/ci.yml)
 [![TSAN Nightly](https://github.com/InnoSquadCorp/InnoNetwork/actions/workflows/tsan.yml/badge.svg?branch=main)](https://github.com/InnoSquadCorp/InnoNetwork/actions/workflows/tsan.yml)
@@ -36,19 +36,19 @@ optional product selected only when that capability is required.
 - **Android and Web, too.** Android (OkHttp) and Web/React 1.0.0 release-candidate sources live under [`Platforms`](Platforms/README.md).
 - **Ready for coding agents.** A bundled [Claude Code and Codex skill](skills/README.md) teaches agents the current API.
 
-> **7.0.0 release readiness.** `7.0.0` is approved for release; readiness is not publication. Until the `7.0.0` tag and GitHub Release are published, 6.1.1 remains the current release. This README documents 6.1.1, also at the `7.0.0` tag, and some of its examples do not compile with 7.0.0. To use 7.0.0 once it is published, change the version in the installation example to `7.0.0` and follow the [7.0 migration guide](docs/Migration-7.0.0.md).
+> **New in 7.0.0:** one client, one configuration type, one error type. Moving from 6.x? Follow the [7.0 migration guide](docs/Migration-7.0.0.md). InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork 6.1.1 exactly, so an app that uses either package stays on 6.1.1 until that package publishes a release for 7.0.
 
 ## Quick Start
 
 ### Install
 
-Add the published 6.1.1 package and link only the products your target uses:
+Add the published 7.0.0 package and link only the products your target uses:
 
 ```swift
 dependencies: [
     .package(
         url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-        .upToNextMinor(from: "6.1.1")
+        .upToNextMinor(from: "7.0.0")
     )
 ]
 ```
@@ -60,7 +60,7 @@ dependencies: [
 )
 ```
 
-Use `.exact("6.1.1")` when reproducibility is required. The minor-bound range
+Use `.exact("7.0.0")` when reproducibility is required. The minor-bound range
 above avoids adopting a new minor's Provisionally Stable changes accidentally.
 Review `Package.resolved`; changing a range alone does not prove the resolved graph.
 The root manifest includes SwiftSyntax 604.0.x, Swift Crypto 5.x, HTTPTypes and
@@ -75,8 +75,8 @@ package-resolution dependencies.
 
 ### First 30 Minutes: Explicit Endpoints, Macro-Assisted
 
-The following examples use the published 6.1.1 contract. For the previous 5.x or
-4.x API, consult the corresponding tag and migration documents instead.
+The following examples use the published 7.0.0 contract. For the API of an
+earlier major, consult the corresponding tag and migration documents instead.
 
 ```swift
 import Foundation
@@ -297,11 +297,17 @@ for await event in await manager.events(for: task) {
 
 ## Current release
 
-**6.1.1** is the stable release this README documents, [published 2026-10-07 UTC](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1).
-The annotated tag resolves to `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`.
-6.1.1 is a documentation/tooling patch with no runtime or public API changes from
-6.1.0. [6.1.0 is published](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.0)
-and introduced the encoded-request boundary. Use a released tag rather than moving `main`.
+**7.0.0** is the stable release this README documents, [published 2026-12-26 UTC](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0).
+The annotated tag resolves to `3b7418fdde13320318568f55f39c7c09133722ff`.
+7.0.0 is a compatibility reset: one client, one configuration type, one error
+type. It adds no product and no dependency; the
+[release notes](docs/releases/7.0.0.md) list every change. Use a released tag
+rather than moving `main`.
+
+The 6.x releases remain available. [6.1.0 is published](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.0)
+and introduced the encoded-request boundary;
+[6.1.1](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) is its
+documentation/tooling patch.
 
 <details>
 <summary>Historical 6.0 readiness record (not current adoption guidance)</summary>
@@ -317,8 +323,8 @@ it does not guarantee that a retained lockfile resolves the newer 6.1 APIs.
 ## AI agent skill
 
 The library-owned [Codex and Claude Code skill](skills/README.md) supports stable
-**6.1.x**, with verified public **6.1.0** as its tested baseline, including the
-encoded request boundary.
+**7.0.x**, with verified public **7.0.0** as its tested baseline, including
+operation handles and the encoded request boundary.
 It includes exact-release consumer tests and installation instructions.
 
 ## Product Selection Guide
@@ -361,28 +367,31 @@ The packages are built around Swift Concurrency, explicit transport
 policies, and operational visibility that can scale from app prototypes
 to production clients.
 
-### InnoNetwork 6 migration
+### Migrating to InnoNetwork 7
 
-The operation-first `OperationNetworkClient`, configuration, operation handle,
-and value-only failure types previously previewed by `InnoNetworkNext` now ship
-in the root `InnoNetwork` module. Remove the preview product and replace
-`import InnoNetworkNext` with `import InnoNetwork`.
+From 6.x, follow the [7.0 migration guide](docs/Migration-7.0.0.md). The main
+source changes are:
 
-InnoNetwork 6.0 adds an opt-in `NetworkOperationDeadline` to buffered
-operation-first requests. One monotonic duration covers admission, retries,
-transport, and decoding; `NetworkFailure.deadlineStage` reports only the
-coarse stage that exhausted the budget. Existing calls without a deadline keep
-their behavior without an operation-wide deadline.
+- **One client.** Call `client.start(_:)` instead of wrapping the client in
+  `OperationNetworkClient`.
+- **One configuration type.** Use `NetworkConfiguration.safeDefaults` or
+  `.advanced` instead of `NetworkClientConfiguration`.
+- **One error type.** `NetworkOperation.value()` throws the same `NetworkError`
+  as `request(_:)`; `NetworkErrorSummary` replaces the payload-free
+  `NetworkFailure`. `NetworkError` also gains two cases, so an exhaustive
+  `switch` must handle `.policyRejected` and `.authentication`.
 
-The four HLS products moved to the independently versioned
-[InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream) package. Their product
-and module names are unchanged, so migration consists of changing the SwiftPM
-package dependency while keeping existing imports.
+Each removed type is still declared as unavailable, so the compiler names its
+replacement. Some behavior changes compile without a diagnostic; the guide lists
+them as a checklist.
 
-See the [6.0 migration guide](docs/Migration-6.0.0.md) for the exact package
-manifest diff, replay-safety rules, and tag validation order. Then apply the
-[6.1 encoded-request migration](docs/Migration-EncodedRequests.md) if needed.
-6.1.1 adds no source migration from 6.1.0.
+From 5.x, apply the [6.0 migration guide](docs/Migration-6.0.0.md) first. It
+removes the `InnoNetworkNext` preview product and moves the four HLS products to
+the independently versioned
+[InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream) package
+with their product and module names unchanged. Apply the
+[6.1 encoded-request migration](docs/Migration-EncodedRequests.md) if needed, and
+continue with the 7.0 guide.
 
 ## Why InnoNetwork
 
@@ -427,7 +436,7 @@ around each of these.
 > ⚠️ **The root Swift package is Apple-platform-only by design.** It builds on URLSession, `OSAllocatedUnfairLock`, OSLog, and Network.framework, none of which match Apple-platform behaviour on Linux. Linux/server-side Swift is **not** a supported target. Android and Web use separate native packages under `Platforms/`. See [docs/PlatformSupport.md](docs/PlatformSupport.md) for the exact boundary.
 
 > 📚 **API Reference (DocC):** https://innosquadcorp.github.io/InnoNetwork/
-> 🇰🇷 **한국어 문서:** [docs/ko/README.md](docs/ko/README.md)
+> 🇰🇷 **한국어 문서:** [README.ko.md](README.ko.md)
 
 ## Choosing the Right Entry Point
 
@@ -505,6 +514,8 @@ Does this endpoint belong in the application's named API catalog?
 HLS is not shipped by this package. Install
 [InnoNetwork-Stream 6.1.1](https://github.com/InnoSquadCorp/InnoNetwork-Stream)
 for playlist parsing, VOD downloads, live/DVR, AVFoundation integration or decoded audio.
+It requires InnoNetwork 6.1.1 exactly, so an app that uses it stays on 6.1.1 until
+Stream publishes a release for 7.0.
 The aggregate SwiftPM product is `InnoNetwork-Stream`; the individual products
 and importable modules remain `InnoNetworkHLS`, `InnoNetworkHLSLive`,
 `InnoNetworkHLSAVFoundation`, and `InnoNetworkHLSAudio`. There is no
@@ -556,8 +567,8 @@ platform gates, DRM boundaries, and its own acceptance evidence.
 
 ### Macro Support
 
-- Stable in 6.0: existing accepted declarations and generated endpoint meaning
-  remain source-compatible throughout 6.x
+- Stable since 6.0: existing accepted declarations and generated endpoint
+  meaning remain source-compatible throughout 7.x
 - default-enabled `@APIDefinition(method:path:auth:)` from `import InnoNetwork`
 - explicit endpoint structs remain the source of truth
 - `APIResponse` and authentication intent stay mandatory and visible
@@ -590,6 +601,9 @@ and compatibility product remain `InnoNetworkProtobuf`. It uses the public
 `EncodedRequest` / `EncodedAPIDefinition` boundary, not SPI. Core's JSON macro
 is unchanged. Do not link `InnoNetworkMacroSupport` into application targets.
 
+InnoNetwork-Protobuf 6.1.1 requires InnoNetwork 6.1.1 exactly. Until it publishes
+a release for 7.0, install the matching pair:
+
 ```swift
 dependencies: [
     .package(url: "https://github.com/InnoSquadCorp/InnoNetwork.git", exact: "6.1.1"),
@@ -597,10 +611,9 @@ dependencies: [
 ]
 ```
 
-Stream and Protobuf 6.1.1 each pin Core 6.1.1 exactly. Resolve the whole graph
-and run your own consumer tests; Core CI does not certify an application's
-live services, background behavior or companion integration. Older adapter
-3.x belongs with its documented Core 3.x contract.
+Resolve the whole graph and run your own consumer tests; Core CI does not certify
+an application's live services, background behavior or companion integration.
+Older adapter 3.x belongs with its documented Core 3.x contract.
 
 ## Configuration
 
@@ -611,8 +624,8 @@ observability, or transport tuning. There is intentionally no universal
 "production" preset: retry, circuit-breaker, and idempotency semantics depend
 on the server contract and should not be enabled by a generic label.
 
-In the 6.1.1 contract, `safeDefaults` and the `advanced` preset cap collected
-responses, including file-upload responses, at 5 MiB by default.
+`safeDefaults` and the `advanced` preset cap collected responses, including
+file-upload responses, at 5 MiB by default.
 Set an explicit `.streaming(maxBytes: nil)` or `.buffered(maxBytes: nil)` only
 when an unbounded response is a deliberate, reviewed choice.
 
@@ -864,27 +877,34 @@ does not undo an already returned result. In an interactive feature, call it
 when the owner stops needing the in-flight work.
 
 ```swift
-let operations = OperationNetworkClient(client: client)
-let operation = operations.start(GetUser(id: 42))
+let operation = client.start(GetUser(id: 42))
 do {
     let user = try await operation.value()
     print(user.name)
 } catch {
-    print(error) // NetworkFailure: value-only operation failure
+    print(error.summary) // NetworkErrorSummary: no response payload
 }
-// From the task owner when the work is no longer needed:
 // Owner: call operation.cancel() when in-flight work is no longer needed.
 // At the end of this client's lifetime:
 await client.shutdown()
 ```
 
-`request` / `upload` throw `NetworkError`; `NetworkOperation.value()` throws
-`NetworkFailure`, a value-only classification that does not retain response
-payloads. Cancelling a task awaiting `value()` forwards cancellation to the
-operation. Keep the handle when you need explicit cancellation; merely dropping
-an event iterator is not a universal cancellation API. Operation events retain
-a bounded start/terminal lifecycle for a late first consumer. Observe `value()`
-for the result, rather than treating events as a lossless payload stream.
+`request`, `upload`, and `NetworkOperation.value()` all throw `NetworkError`.
+`error.summary` turns it into a `NetworkErrorSummary`, a value-only
+classification that does not retain response payloads. `operation.failureSummary()`
+returns the same classification with a recovery recommendation based on the
+request's method, authentication, and replay safety.
+
+Pass `deadline:` to `start` for one monotonic budget across admission, retries,
+transport, and decoding. An expired budget throws `NetworkError.timeout` with
+the reason `.operationDeadline`, which names only the coarse stage that used it up.
+
+Cancelling a task awaiting `value()` forwards cancellation to the operation. Keep
+the handle when you need explicit cancellation; merely dropping an event iterator
+is not a universal cancellation API. Every read of `operation.events` replays the
+bounded start/terminal lifecycle, so a late consumer still receives both events.
+Observe `value()` for the result, rather than treating events as a lossless
+payload stream.
 
 `cancelAll()` cancels in-flight work while retaining a reusable client.
 `shutdown()` is idempotent and terminal: it cancels work and refresh, closes
@@ -925,6 +945,10 @@ do {
         print("Decoding failed (\(stage)): \(underlying)")
     case .trustEvaluationFailed(let reason):
         print("Trust evaluation failed: \(reason)")
+    case .authentication(let failure):
+        print("Authentication failed: \(failure)")
+    case .policyRejected(let rejection):
+        print("Stopped by a client policy: \(rejection)")
     case .cancelled:
         print("Request cancelled")
     default:
@@ -964,17 +988,17 @@ examples.
 
 ## Stability
 
-Public releases follow semantic versioning. `6.0.0` is the approved
-compatibility-reset baseline for 6.x; `5.0.0` remains the compatibility
-baseline for the 5.x contract. Approval and publication are separate states.
+Public releases follow semantic versioning. `7.0.0` is the compatibility-reset
+baseline for 7.x; `6.0.0` and `5.0.0` remain the compatibility baselines for the
+6.x and 5.x contracts.
 
 - Stable public API: [API_STABILITY.md](API_STABILITY.md)
 - Release rules and compatibility policy: [docs/RELEASE_POLICY.md](docs/RELEASE_POLICY.md)
 - Migration expectations: [docs/MIGRATION_POLICY.md](docs/MIGRATION_POLICY.md)
 
 `safeDefaults` is the canonical secure entry point. The duplicate legacy
-configuration aliases are absent from the 5.x contract; examples and new
-integrations use the named factory so the selected policy is visible.
+configuration aliases were removed in 5.0; examples and new integrations use the
+named factory so the selected policy is visible.
 
 `NetworkClient.request` and `UploadNetworkClient.upload` are the recommended
 capability boundaries (`DefaultNetworkClient` supports both). Use
@@ -991,10 +1015,11 @@ offers unbounded or lossy delivery when that trade-off is intentional. To
 cancel every in-flight request and stream
 (for example, on logout or backgrounding), call
 `DefaultNetworkClient.cancelAll()`. See the
-[6.0 migration guide](docs/Migration-6.0.0.md) for the package split and
-operation contract, [5.1 release notes](docs/releases/5.1.0.md) for the
-previous HLS companion products, and the [5.0 migration guide](docs/Migration-5.0.0.md)
-for the prior compatibility reset.
+[7.0 migration guide](docs/Migration-7.0.0.md) for the current contract, the
+[6.0 migration guide](docs/Migration-6.0.0.md) for the package split,
+[5.1 release notes](docs/releases/5.1.0.md) for the previous HLS companion
+products, and the [5.0 migration guide](docs/Migration-5.0.0.md) for that
+compatibility reset.
 
 ## Benchmarks
 
@@ -1100,9 +1125,10 @@ Operational items to verify before shipping a client built on InnoNetwork.
 - **Retry budget.** `ExponentialBackoffRetryPolicy.maxTotalRetries` is the absolute cap for
   one logical request that network-monitor recovery does not reset. It is not shared across
   requests; bound a failing host with `CircuitBreakerPolicy`.
-- **Retry idempotency.** The built-in retry policy retries `GET`/`HEAD` by
-  default. `POST`, upload, and multipart requests retry only when they carry an
-  `Idempotency-Key`, unless the client opts into `.methodAgnostic`.
+- **Retry idempotency.** The built-in retry policy retries `GET`, `HEAD`,
+  `OPTIONS`, and `TRACE` by default. `POST`, upload, and multipart requests retry
+  only when they carry an `Idempotency-Key`, unless the client opts into
+  `.methodAgnostic`.
 - **Auth refresh.** Prefer `RefreshTokenPolicy` over response interceptors for
   `401` refresh + replay. The policy single-flights concurrent refreshes and
   replays each fully adapted request at most once.
@@ -1159,6 +1185,8 @@ your complete dependency graph and application behavior.
 - 5.1 Release Notes: [docs/releases/5.1.0.md](docs/releases/5.1.0.md)
 - 6.0 Migration Guide: [docs/Migration-6.0.0.md](docs/Migration-6.0.0.md)
 - 6.0 Release Notes: [docs/releases/6.0.0.md](docs/releases/6.0.0.md)
+- 7.0 Migration Guide: [docs/Migration-7.0.0.md](docs/Migration-7.0.0.md)
+- 7.0 Release Notes: [docs/releases/7.0.0.md](docs/releases/7.0.0.md)
 - Alamofire Migration Cookbook: [docs/MigrationFromAlamofire.md](docs/MigrationFromAlamofire.md)
 - Moya Migration Cookbook: [docs/MigrationFromMoya.md](docs/MigrationFromMoya.md)
 - DocC Deployment: [docs/DocC_Deployment.md](docs/DocC_Deployment.md)
@@ -1167,7 +1195,7 @@ your complete dependency graph and application behavior.
 - Task Ownership: [docs/TaskOwnership.md](docs/TaskOwnership.md)
 - 5.0 Release Notes: [docs/releases/5.0.0.md](docs/releases/5.0.0.md)
 - Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
-- 한국어 문서: [docs/ko/README.md](docs/ko/README.md)
+- 한국어 문서: [README.ko.md](README.ko.md)
 
 ## Adoption
 

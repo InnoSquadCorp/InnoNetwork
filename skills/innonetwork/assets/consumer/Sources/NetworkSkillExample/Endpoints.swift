@@ -43,8 +43,8 @@ struct UploadBytes: EncodedAPIDefinition {
     }
 }
 
-// JSON forwarding extensions need this explicit bound in 6.1.
-extension OperationNetworkClient where Base: NetworkClient {
+// Every JSON client has `start`, so a forwarding helper needs no wrapper type.
+extension NetworkClient {
     func startUser(id: Int) -> NetworkOperation<User> {
         start(GetUser(id: id))
     }

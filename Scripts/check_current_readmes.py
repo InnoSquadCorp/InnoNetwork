@@ -9,14 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = ('en', 'ko', 'es', 'de', 'zh-Hans', 'ja', 'ru')
 PATHS = [ROOT / ('README.md' if lang == 'en' else f'README.{lang}.md') for lang in LANGUAGES]
 REQUIRED = (
-    '6.1.1', '6.2', '44e4ca28c50c03f817231a077c0f3bdfdbc859c8',
+    '7.0.0', '6.2', '3b7418fdde13320318568f55f39c7c09133722ff',
     'InnoNetworkAuthAWS', 'InnoNetworkDownload', 'InnoNetworkUpload',
     'InnoNetworkWebSocket', 'InnoNetworkPersistentCache', 'InnoNetworkOpenAPI',
     'InnoNetworkTrust', 'InnoNetworkTestSupport', 'InnoNetworkMacroSupport',
     'InnoNetwork-Stream', 'InnoNetwork-Protobuf', 'InnoNetworkHLSAudio',
-    'EncodedRequest', 'NetworkError', 'NetworkFailure', 'OperationNetworkClient',
+    'EncodedRequest', 'NetworkError', 'NetworkErrorSummary', 'client.start(',
     'safeDefaults', 'shutdown()', 'cancelAll()', 'traits: []', '401', '403',
-    'API_STABILITY.md', 'docs/Migration-6.0.0.md', 'docs/Migration-EncodedRequests.md',
+    'API_STABILITY.md', 'docs/Migration-7.0.0.md', 'docs/Migration-6.0.0.md', 'docs/Migration-EncodedRequests.md',
     'docs/ko/README.md', 'SECURITY.md', 'SUPPORT.md', 'LICENSE',
 )
 

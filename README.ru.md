@@ -10,7 +10,7 @@ InnoNetwork — типобезопасная асинхронная сетева
 - **Также Android и Web.** Исходники release candidate 1.0.0 для Android (OkHttp) и Web/React лежат в [`Platforms`](Platforms/README.md).
 - **Готов к работе с агентами.** В комплекте [навык для Claude Code и Codex](skills/README.md), который знакомит агентов с актуальным API.
 
-> **Готовность выпуска 7.0.0.** Содержание выпуска 7.0.0 одобрено; одобрение не означает публикацию. Пока не опубликованы тег `7.0.0` и GitHub Release, текущим выпуском остаётся 6.1.1. Этот README описывает 6.1.1, в том числе в теге `7.0.0`, и часть его примеров не компилируется с 7.0.0. Чтобы использовать 7.0.0 после публикации, укажите в примере установки версию `7.0.0` и следуйте [руководству по миграции на 7.0](docs/Migration-7.0.0.md).
+> **Что нового в 7.0.0.** Один клиент, один тип конфигурации, один тип ошибки. При переходе с 6.x следуйте [руководству по миграции на 7.0](docs/Migration-7.0.0.md). InnoNetwork-Stream 6.1.1 и InnoNetwork-Protobuf 6.1.1 требуют ровно InnoNetwork 6.1.1. Если приложение использует один из этих пакетов, оставайтесь на 6.1.1, пока для этого пакета не выйдет версия под 7.0.
 
 ## Требования и установка
 
@@ -20,14 +20,14 @@ InnoNetwork — типобезопасная асинхронная сетева
 // Package.swift — dependencies
 .package(
     url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-    .upToNextMinor(from: "6.1.1")
+    .upToNextMinor(from: "7.0.0")
 )
 
 // Package.swift — target dependencies
 .product(name: "InnoNetwork", package: "InnoNetwork")
 ```
 
-Для воспроизводимости используйте `.exact("6.1.1")`. Диапазон патчей не принимает автоматически изменения Provisionally Stable API из следующего minor. Проверьте `Package.resolved`. Чтобы отказаться от макросов, добавьте `traits: []` к зависимости пакета и реализуйте протокол вручную. Все пути графа должны отключать `Macros`; SwiftPM всё ещё может разрешать или скачивать зависимости манифеста, например SwiftSyntax.
+Для воспроизводимости используйте `.exact("7.0.0")`. Диапазон патчей не принимает автоматически изменения Provisionally Stable API из следующего minor. Проверьте `Package.resolved`. Чтобы отказаться от макросов, добавьте `traits: []` к зависимости пакета и реализуйте протокол вручную. Все пути графа должны отключать `Macros`; SwiftPM всё ещё может разрешать или скачивать зависимости манифеста, например SwiftSyntax.
 
 ## Первый запрос
 
@@ -57,9 +57,9 @@ print(user.name)
 
 ## Версия и область применения
 
-Этот README описывает стабильную версию **6.1.1**, опубликованную 2026-10-07 UTC. Патч исправляет документацию и инструменты без изменений runtime и публичного API относительно 6.1.0. Тег указывает на `44e4ca28c50c03f817231a077c0f3bdfdbc859c8`. Семь актуальных руководств охватывают одинаковые установку, примеры и контракты; подробности приведены в [английском README](README.md).
+Этот README описывает стабильную версию **7.0.0**, опубликованную 2026-12-26 UTC. Это major с несовместимыми изменениями: один клиент, один тип конфигурации и один тип ошибки, без новых продуктов и зависимостей. Тег указывает на `3b7418fdde13320318568f55f39c7c09133722ff`. Семь актуальных руководств охватывают одинаковые установку, примеры и контракты; подробности приведены в [английском README](README.md).
 
-[6.1.1 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/6.1.1) · [Release notes](docs/releases/6.1.1.md)
+[7.0.0 Release](https://github.com/InnoSquadCorp/InnoNetwork/releases/tag/7.0.0) · [Release notes](docs/releases/7.0.0.md)
 
 ## Выбор продуктов
 
@@ -81,7 +81,7 @@ print(user.name)
 
 - `InnoNetworkTestSupport` — Вспомогательные средства тестов потребителя; не подключать в production
 
-`InnoNetworkMacroSupport` предназначен только для хоста компилятора. HLS находится в [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream), Protobuf — в [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf). Их версии 6.1.1 точно фиксируют Core 6.1.1. Модули Stream по-прежнему называются `InnoNetworkHLS`, `InnoNetworkHLSLive`, `InnoNetworkHLSAVFoundation`, `InnoNetworkHLSAudio`; модуля `InnoNetworkStream` нет. Audio ограничен условиями компиляции Swift 6.4 и доступностью OS 27. Предпочтительный продукт Protobuf — `InnoNetwork-Protobuf`, импортируемый модуль — `InnoNetworkProtobuf`.
+`InnoNetworkMacroSupport` предназначен только для хоста компилятора. HLS находится в [InnoNetwork-Stream](https://github.com/InnoSquadCorp/InnoNetwork-Stream), Protobuf — в [InnoNetwork-Protobuf](https://github.com/InnoSquadCorp/InnoNetwork-Protobuf). Их версии 6.1.1 точно фиксируют Core 6.1.1, поэтому приложению, которое использует любой из них, до выхода версии под 7.0 нужно оставить и Core на 6.1.1. Модули Stream по-прежнему называются `InnoNetworkHLS`, `InnoNetworkHLSLive`, `InnoNetworkHLSAVFoundation`, `InnoNetworkHLSAudio`; модуля `InnoNetworkStream` нет. Audio ограничен условиями компиляции Swift 6.4 и доступностью OS 27. Предпочтительный продукт Protobuf — `InnoNetwork-Protobuf`, импортируемый модуль — `InnoNetworkProtobuf`.
 
 ## Настройка, аутентификация и безопасность
 
@@ -89,7 +89,7 @@ print(user.name)
 
 ## Ошибки и повторы
 
-`request` и `upload` выбрасывают `NetworkError`. Различайте отмену, HTTP-статус, декодирование, конфигурацию и проверку доверия. Пример ошибок запускается отдельно с ещё открытым клиентом. По умолчанию для повторов допустимы GET/HEAD/OPTIONS/TRACE; повтор изменения требует идемпотентности на сервере. 401 может допускать координированное обновление токена; 403 не разрешает автоматический refresh или replay.
+`request` и `upload` выбрасывают `NetworkError`. Различайте отмену, HTTP-статус, декодирование, конфигурацию, проверку доверия, сбой аутентификации (`.authentication`) и отказ по политике клиента (`.policyRejected`). Пример ошибок запускается отдельно с ещё открытым клиентом. По умолчанию для повторов допустимы GET/HEAD/OPTIONS/TRACE; повтор изменения требует идемпотентности на сервере. 401 может допускать координированное обновление токена; 403 не разрешает автоматический refresh или replay.
 
 ```swift
 do {
@@ -109,16 +109,15 @@ do {
 
 ## Владение операциями и завершение
 
-Пример операции запускается отдельно от примера запроса. `value()` выбрасывает `NetworkFailure`: классификацию без сохранения payload ответа. Отмена задачи, ожидающей `value()`, передаётся операции. Сохраняйте handle для явной отмены. `cancel()` показывает API владельца для больше не нужной работы; после завершения вызов не отменяет полученный результат. События сохраняют ограниченный цикл начала/завершения; результат получайте через `value()`. Отказ от итератора событий не является универсальной отменой.
+Пример операции запускается отдельно от примера запроса. `client.start(_:)` сразу возвращает handle, а `value()` выбрасывает тот же `NetworkError`, что и `request`. `error.summary` — это `NetworkErrorSummary`, классификация без сохранения payload ответа. Отмена задачи, ожидающей `value()`, передаётся операции. Сохраняйте handle для явной отмены. `cancel()` показывает API владельца для больше не нужной работы; после завершения вызов не отменяет полученный результат. События сохраняют ограниченный цикл начала/завершения; результат получайте через `value()`. Отказ от итератора событий не является универсальной отменой.
 
 ```swift
-let operations = OperationNetworkClient(client: client)
-let operation = operations.start(GetUser(id: 42))
+let operation = client.start(GetUser(id: 42))
 do {
     let user = try await operation.value()
     print(user.name)
 } catch {
-    print(error) // NetworkFailure
+    print(error.summary) // NetworkErrorSummary
 }
 // Owner: call operation.cancel() when in-flight work is no longer needed.
 await client.shutdown()
@@ -128,11 +127,11 @@ await client.shutdown()
 
 ## Миграция
 
-С 5.x сначала примените [миграцию 6.0](docs/Migration-6.0.0.md), затем [encoded requests 6.1](docs/Migration-EncodedRequests.md). Удалите `InnoNetworkNext` и импортируйте `InnoNetwork`. Измените владельца HLS-продуктов в SwiftPM на `InnoNetwork-Stream`, сохранив имена HLS imports. Макрос JSON не меняется; бинарные codecs используют публичный `EncodedRequest`. При переходе с 6.1.0 на 6.1.1 новая миграция исходников не нужна. Руководства прежних major описывают исторические контракты.
+С 6.x следуйте [руководству по миграции на 7.0](docs/Migration-7.0.0.md): `client.start(_:)` заменяет `OperationNetworkClient`, `NetworkErrorSummary` заменяет `NetworkFailure`, а для каждого удалённого имени компилятор подсказывает замену. С 5.x сначала примените [миграцию 6.0](docs/Migration-6.0.0.md), затем [encoded requests 6.1](docs/Migration-EncodedRequests.md). Удалите `InnoNetworkNext` и импортируйте `InnoNetwork`. Измените владельца HLS-продуктов в SwiftPM на `InnoNetwork-Stream`, сохранив имена HLS imports. Макрос JSON не меняется; бинарные codecs используют публичный `EncodedRequest`. Руководства прежних major описывают исторические контракты.
 
 ## Проверка и документация
 
-Примеры сверяются с исходниками и статически проверяются. Это не означает выполненную компиляцию Swift, рендеринг DocC, тесты устройств или проверку носителями языка. Выполните команды ниже в поддерживаемой Apple-среде; реальные сервисы, восстановление, аутентификацию и отмену проверьте отдельно в приложении. Тестовая запись skill для exact 6.1.0 не доказывает проверку каждого следующего патча.
+Примеры сверяются с исходниками и статически проверяются. Это не означает выполненную компиляцию Swift, рендеринг DocC, тесты устройств или проверку носителями языка. Выполните команды ниже в поддерживаемой Apple-среде; реальные сервисы, восстановление, аутентификацию и отмену проверьте отдельно в приложении. Тестовая запись skill для exact 7.0.0 не доказывает проверку каждого следующего патча.
 
 ```bash
 swift test

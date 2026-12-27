@@ -21,7 +21,7 @@ InnoNetwork/
 ```
 
 Android and Web use independent 1.x version lines; the root Swift release line
-remains 6.x. Do not force their version numbers to match or turn the repository
+is 7.x. Do not force their version numbers to match or turn the repository
 root into an npm workspace/package or a Gradle application.
 
 ## Distribution roots

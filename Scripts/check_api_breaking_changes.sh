@@ -10,7 +10,7 @@
 #   Scripts/api-breaks/<next>-public.allowlist
 #       Consumer-visible changes. Every declaration named here must also be
 #       named in docs/Migration-<next>.md, so a break cannot ship without a
-#       migration note.
+#       migration note. A ledger without entries needs no migration guide.
 #   Scripts/api-breaks/<next>-package.allowlist
 #       `package`-scoped declarations. They appear in the comparison but
 #       consumers cannot use them, so they need no migration note.
@@ -35,8 +35,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-baseline="${INNO_API_BASELINE:-6.1.1}"
-next_version="${INNO_API_NEXT:-7.0.0}"
+baseline="${INNO_API_BASELINE:-7.0.0}"
+next_version="${INNO_API_NEXT:-7.1.0}"
 ledger_dir="${INNO_API_LEDGER_DIR:-$repo_root/Scripts/api-breaks}"
 public_ledger="$ledger_dir/$next_version-public.allowlist"
 package_ledger="$ledger_dir/$next_version-package.allowlist"
@@ -52,7 +52,7 @@ case "${1:-}" in
     ;;
 esac
 
-for file in "$public_ledger" "$package_ledger" "$migration_guide"; do
+for file in "$public_ledger" "$package_ledger"; do
   if [[ ! -f "$file" ]]; then
     echo "::error::api-breakage: missing $file" >&2
     exit 1
@@ -65,19 +65,27 @@ import sys
 from pathlib import Path
 
 ledger_path, guide_path = (Path(arg) for arg in sys.argv[1:3])
-guide = guide_path.read_text()
-guide_words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", guide))
 
 # "API breakage: <kind> <Declaration> has ..." — the declaration is the
 # dotted name before any parameter list or space.
 entry_pattern = re.compile(r"^API breakage: [A-Za-z]+ ([A-Za-z_][A-Za-z0-9_.]*)")
 
+entries = [
+    (number, raw.strip())
+    for number, raw in enumerate(ledger_path.read_text().splitlines(), start=1)
+    if raw.strip() and not raw.strip().startswith("#")
+]
+if not entries:
+    print("api-breakage-ledger: OK (no public entries)")
+    sys.exit(0)
+if not guide_path.is_file():
+    print(f"::error::api-breakage: missing {guide_path}, which must name every public ledger entry", file=sys.stderr)
+    sys.exit(1)
+guide_words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", guide_path.read_text()))
+
 missing = []
 malformed = []
-for number, raw in enumerate(ledger_path.read_text().splitlines(), start=1):
-    line = raw.strip()
-    if not line or line.startswith("#"):
-        continue
+for number, line in entries:
     match = entry_pattern.match(line)
     if not match:
         malformed.append(f"{ledger_path.name}:{number}: {line}")

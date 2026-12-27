@@ -6,12 +6,11 @@ This directory contains practical examples demonstrating how to use InnoNetwork 
 
 InnoNetwork is a Swift package for type-safe network communication using async/await and Swift Concurrency. These examples cover common use cases from basic requests to complex workflows.
 
-> **Release status:** Until the `7.0.0` tag and GitHub Release are published,
-> 6.1.1 is the current published release. The example sources in this
-> repository track the repository's working tree and are built against it, so
-> they are not guaranteed to compile against a published tag.
-> To copy an example into a project that depends on 6.1.1, take the example
-> from the `6.1.1` tag.
+> **Release status:** 7.0.0 is the current published release. The example
+> sources in this repository track the repository's working tree and are built
+> against it, so they are not guaranteed to compile against a published tag.
+> To copy an example into a project, take it from the tag that the project
+> depends on.
 
 ## Stability Tiers
 
@@ -205,21 +204,25 @@ targets do.
 
 ### Installation
 
-For a released application, consume the published 6.1.1 release:
+For a released application, consume the published 7.0.0 release:
 
 ```swift
 dependencies: [
     .package(
         url: "https://github.com/InnoSquadCorp/InnoNetwork.git",
-        .upToNextMinor(from: "6.1.1")
+        .upToNextMinor(from: "7.0.0")
     )
 ]
 ```
 
-Use `.exact("6.1.1")` instead when a reproducible release build must not accept
+Use `.exact("7.0.0")` instead when a reproducible release build must not accept
 any dependency update. The examples in this repository are built against the
 repository's working tree, not against that tag; see the release status note
 at the top of this page.
+
+InnoNetwork-Stream 6.1.1 and InnoNetwork-Protobuf 6.1.1 require InnoNetwork 6.1.1
+exactly. An app that uses either package keeps `.exact("6.1.1")` until that package
+publishes a release for 7.0.
 
 ### Running the Examples
 
