@@ -437,19 +437,22 @@ final class StubWebSocketURLSession: WebSocketURLSession, @unchecked Sendable {
         stateLock.withLock { $0.cancelsTasksOnInvalidation = true }
     }
 
+    /// Cancels the tasks before it records the invalidation.
+    /// `waitForInvalidation()` returns as soon as the invalidation is
+    /// recorded, and a test may then read what the cancellation did.
     func invalidateAndCancel() {
-        let invalidation: ([CheckedContinuation<Bool, Never>], [StubWebSocketURLTask]) =
-            stateLock.withLock { state in
-                state.didInvalidateAndCancel = true
-                let waiters = state.invalidationWaiters.map(\.continuation)
-                state.invalidationWaiters.removeAll(keepingCapacity: false)
-                return (waiters, state.cancelsTasksOnInvalidation ? state.createdTasks : [])
-            }
-        for task in invalidation.1 {
+        let tasks = stateLock.withLock { $0.cancelsTasksOnInvalidation ? $0.createdTasks : [] }
+        for task in tasks {
             task.completePendingPong(with: NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNABORTED)))
             task.cancel()
         }
-        for waiter in invalidation.0 {
+        let waiters = stateLock.withLock { state in
+            state.didInvalidateAndCancel = true
+            let waiters = state.invalidationWaiters.map(\.continuation)
+            state.invalidationWaiters.removeAll(keepingCapacity: false)
+            return waiters
+        }
+        for waiter in waiters {
             waiter.resume(returning: true)
         }
     }
