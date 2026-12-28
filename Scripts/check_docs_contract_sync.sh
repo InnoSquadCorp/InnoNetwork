@@ -1101,15 +1101,21 @@ validate_agent_guidelines_doc() {
   # drifted so a future API change fails closed here instead of silently
   # misleading the next contributor or agent.
   local claude_md="$repo_root/CLAUDE.md"
+  local patterns="$repo_root/docs/ContributorPatterns.md"
+  require_contains 'docs/ContributorPatterns.md#common-patterns' "$claude_md"
+  require_line '## Common Patterns' "$patterns"
   # The macro-first catalog shape is the documented default endpoint style.
-  require_contains '@APIDefinition(method: .get, path: "/users/{id}", auth: .anonymous)' "$claude_md"
+  require_contains '@APIDefinition(method: .get, path: "/users/{id}", auth: .anonymous)' "$patterns"
   # Client construction is the non-throwing baseURL initializer.
-  require_contains 'let client = DefaultNetworkClient(' "$claude_md"
-  require_not_contains 'try DefaultNetworkClient(' "$claude_md"
+  require_contains 'let client = DefaultNetworkClient(' "$patterns"
+  require_not_contains 'try DefaultNetworkClient(' "$patterns"
   # The removed 4.x configuration modifier family must not resurface.
-  require_not_contains 'NetworkConfiguration.with(' "$claude_md"
+  require_not_contains 'NetworkConfiguration.with(' "$patterns"
   # Download construction stays the throwing initializer with safeDefaults.
-  require_contains '.safeDefaults(sessionIdentifier:' "$claude_md"
+  require_contains '.safeDefaults(sessionIdentifier:' "$patterns"
+  # Stale examples are also disallowed if someone pastes them back into the entry point.
+  require_not_contains 'try DefaultNetworkClient(' "$claude_md"
+  require_not_contains 'NetworkConfiguration.with(' "$claude_md"
   # package-scoped test helpers are documented as internal, not consumer API.
   require_contains 'package`-scoped' "$claude_md"
 }
