@@ -325,18 +325,19 @@
         </article>
 
         <article class="card">
-          <h3>InnoNetwork 6 Contract</h3>
+          <h3>InnoNetwork 7 Contract</h3>
           <p>
-            Operation-first execution, value-only failure, and secure
-            configuration contracts promoted into the core module.
+            One client, one configuration type, and one error type for requests, uploads, and
+            cancellable operations.
           </p>
           <ul>
-            <li>Immediate cancellation-capable operation handles</li>
+            <li>Cancellable operation handles on every client, with an optional end-to-end deadline</li>
             <li>Bounded operation-local start and terminal events</li>
-            <li>Explicit migration bridges for existing endpoints and configurations</li>
+            <li>One thrown <code>NetworkError</code> with a payload-free recovery summary</li>
           </ul>
           <div class="link-row">
-            <a class="pill" href="./InnoNetwork/documentation/innonetwork/migrationto6">Migration</a>
+            <a class="pill" href="./InnoNetwork/documentation/innonetwork/migrationto7">Migrate from 6.x</a>
+            <a class="pill" href="./InnoNetwork/documentation/innonetwork/migrationto6">Migrate from 5.x</a>
           </div>
         </article>
 
