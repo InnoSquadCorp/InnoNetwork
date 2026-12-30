@@ -566,7 +566,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: steps.install-codecov-cli.outcome == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           binary: ${{ runner.temp }}/codecov-v11.3.1
           use_oidc: true
@@ -1045,7 +1045,7 @@ jobs:
 
       - name: Upload macro coverage to Codecov
         if: steps.install-codecov-cli.outcome == 'success'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           binary: ${{ runner.temp }}/codecov-v11.3.1
           use_oidc: true
